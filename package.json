@@ -1,7 +1,26 @@
 {
   "name": "pokemon-bot",
   "version": "1.0.0",
-  "description": "Bot de prix Pokémon — eBay → Discord",
+  "description": "Estimation de prix et veille de marché (eBay, Vinted) pour les cartes Pokémon françaises, auto-hébergée sur Raspberry Pi, avec bot Discord",
+  "keywords": [
+    "pokemon",
+    "tcg",
+    "price-tracker",
+    "ebay",
+    "vinted",
+    "discord-bot",
+    "raspberry-pi",
+    "express",
+    "sqlite"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GeekOclock7/pokebot.git"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
