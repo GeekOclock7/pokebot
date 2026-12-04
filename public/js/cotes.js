@@ -75,11 +75,11 @@ async function ctLoadPrecision() {
   const el = document.getElementById('ctPrecision');
   if (!el || !d?.success || !d.at) return;
   const g = d.groups || {};
-  const part = (label, x) => x?.n ? `${label} : écart médian ${x.medianErr} % (${x.n} ventes)` : '';
+  const part = (label, x) => x?.n ? `<div class="ct-acc-t"><span>${label}</span><b>écart médian ${x.medianErr} %</b><small>${x.n} ventes</small></div>` : '';
   const merge = (...xs) => { const ok = xs.filter(x => x?.n); if (!ok.length) return null;
     const n = ok.reduce((a, x) => a + x.n, 0); return { n, medianErr: Math.round(ok.reduce((a, x) => a + x.medianErr * x.n, 0) / n) }; };
   const parts = [part('5 ventes ou plus', merge(g.haute, g.moyenne, g.faible)), part('1 à 4 ventes', g.peu), part('indicatif', g.indicatif)].filter(Boolean);
-  el.textContent = parts.length ? `Justesse mesurée sur les ventes des 7 derniers jours (cote de la veille comparée au prix obtenu) : ${parts.join(' · ')}.` : '';
+  el.innerHTML = parts.length ? `<div class="ct-acc-h">Justesse mesurée sur les ventes des 7 derniers jours (cote de la veille comparée au prix obtenu)</div><div class="ct-acc">${parts.join('')}</div>` : '';
 }
 
 function ctPickSet(id) {
@@ -200,9 +200,9 @@ function ctCardHtml(c) {
   const img = `<img class="ct-img" alt="" loading="lazy" ${src ? `src="${escHtml(src)}"` : `data-ct-img="1" data-set="${escHtml(c.setId)}" data-num="${escHtml(c.number)}" style="visibility:hidden"`} onerror="this.style.visibility='hidden'">`;
   const p = c.price;
   const shown = ctShown(c);
-  const weak = shown && shown.kind !== 'ventes' || (p && p.count < 5);
+  const weak = false; // (étape 4 lisibilité) plus d'orange : seul « peu fiable » reste signalé
   const meta = !shown ? '' : shown.kind === 'indicatif' ? `indicatif · ${c.indicative.asks} annonces en ligne`
-    : `${p.count} vente${p.count > 1 ? 's' : ''} · ${p.days} j${p.count < 5 ? ' · peu fiable' : ''}`;
+    : `${p.count} vente${p.count > 1 ? 's' : ''} · ${p.days} j${p.count < 5 ? ' · <span class="ct-warn">peu fiable</span>' : ''}`;
   const trend = p?.trend30 != null ? `<span class="ct-trend ${p.trend30 > 0 ? 'up' : p.trend30 < 0 ? 'down' : ''}">${ctPct(p.trend30)} / 30 j</span>` : '';
   const vars = Object.entries(c.variants || {}).map(([k, v]) => `<span class="ct-var">${escHtml(k)} ${ctEur(v.median)}</span>`).join('');
   return `<div class="ct-card" onclick="ctOpen(${c._i})" title="Voir le détail">

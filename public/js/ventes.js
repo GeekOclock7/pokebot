@@ -30,7 +30,7 @@ function renderVentesTab() {
     <div id="ventesResult"></div>
 
     <div class="vinted-section-title" style="margin-top:26px">Rappels — remettre en avant</div>
-    <div style="font-size:11px;color:var(--t3);margin:-4px 0 12px">Un rappel n'agit jamais sur Vinted — il te prévient juste (sur Discord et/ou ici) qu'il est temps de relancer ton annonce toi-même.</div>
+    <div style="font-size:12px;color:var(--t3);margin:-4px 0 12px">Un rappel n'agit jamais sur Vinted — il te prévient juste (sur Discord et/ou ici) qu'il est temps de relancer ton annonce toi-même.</div>
     <div class="vinted-form" style="max-width:620px">
       <div class="goal-form-field"><label>Lien de l'annonce</label></div>
       <div class="vinted-form-row" style="grid-template-columns:2fr 1fr">
@@ -38,7 +38,7 @@ function renderVentesTab() {
         <div class="goal-form-field" style="margin:0"><label>Tous les (jours)</label><input type="number" id="vrInterval" value="3" min="1" max="30"></div>
       </div>
       <div class="vinted-form-row" style="margin-top:12px">
-        <div class="goal-form-field" style="margin:0"><label>Salon Discord <span style="opacity:.4;font-size:9px">(opt. — sinon rappel visible ici seulement)</span></label><select id="vrChannel"><option value="">— Aucun —</option></select></div>
+        <div class="goal-form-field" style="margin:0"><label>Salon Discord <span style="opacity:.4;font-size:11px">(opt. — sinon rappel visible ici seulement)</span></label><select id="vrChannel"><option value="">— Aucun —</option></select></div>
         <button class="btn-primary" style="align-self:end" onclick="createVentesReminder()">+ Ajouter le rappel</button>
       </div>
       <div class="auth-error" id="vrError" style="margin-top:8px"></div>
@@ -95,10 +95,10 @@ function renderVentesRemindersList() {
       ${r.image ? `<img src="${escHtml(r.image)}" style="width:36px;height:48px;object-fit:cover;border-radius:3px;flex-shrink:0">` : ''}
       <div style="flex:1;min-width:0">
         <a href="${escHtml(r.item_url)}" target="_blank" rel="noopener" style="color:var(--t1);text-decoration:none;font-size:12px;font-weight:600">${escHtml(r.title || r.item_url)}</a>
-        <div class="vinted-watch-meta">Tous les ${r.interval_days} jour${r.interval_days > 1 ? 's' : ''} · <span style="color:${info.due ? 'var(--fire2)' : 'var(--t3)'}">${info.due ? '🔔 ' : '⏱ '}${info.label}</span>${r.channel_id ? ' · Discord actif' : ''}${!r.enabled ? ' · en pause' : ''}</div>
+        <div class="vinted-watch-meta">Tous les ${r.interval_days} jour${r.interval_days > 1 ? 's' : ''} · <span style="color:${info.due ? 'var(--fire2)' : 'var(--t3)'}">${info.label}</span>${r.channel_id ? ' · Discord actif' : ''}${!r.enabled ? ' · en pause' : ''}</div>
       </div>
       <button class="btn-ghost" onclick="extractFromReminder(${jsArg(r.item_url)})" title="Extraire les infos de cette annonce">Extraire</button>
-      <button class="btn-ghost" onclick="markVentesReminderDone(${r.id})">✅ Fait</button>
+      <button class="btn-ghost" onclick="markVentesReminderDone(${r.id})">Fait</button>
       <button class="btn-ghost" onclick="deleteVentesReminder(${r.id})" title="Supprimer">✕</button>
     </div>`;
   }).join('');
@@ -169,7 +169,7 @@ async function extractVentesItem() {
 function renderVentesResult(d) {
   const el = document.getElementById('ventesResult');
   if (!el) return;
-  const priceStr = d.price != null ? `${Number(d.price).toFixed(2)} ${d.currency === 'EUR' ? '€' : d.currency}` : '';
+  const priceStr = d.price != null ? fmtEur(d.price, d.currency === 'EUR' ? '€' : d.currency) : '';
   el.innerHTML = `
     <div class="vinted-form" style="margin-top:14px;max-width:620px">
       <div class="goal-form-field">
@@ -195,9 +195,9 @@ function renderVentesResult(d) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
           ${d.images.map(src => `<a href="${escHtml(src)}" target="_blank" rel="noopener" title="Ouvrir en grand"><img src="${escHtml(src)}" loading="lazy" style="width:80px;aspect-ratio:3/4;object-fit:cover;border-radius:4px;border:1px solid var(--bd2)"></a>`).join('')}
         </div>
-        <div style="font-size:10px;color:var(--t3);margin-top:6px">Clique sur une photo pour l'ouvrir en grand, puis clic droit → Enregistrer l'image pour la retélécharger.</div>
+        <div style="font-size:11px;color:var(--t3);margin-top:6px">Clique sur une photo pour l'ouvrir en grand, puis clic droit → Enregistrer l'image pour la retélécharger.</div>
       </div>` : ''}
-      <div style="font-size:10px;color:var(--t3);margin-top:14px">Ces infos sont juste extraites pour toi — rien n'est envoyé à Vinted. Recrée l'annonce toi-même en copiant/collant.</div>
+      <div style="font-size:11px;color:var(--t3);margin-top:14px">Ces infos sont juste extraites pour toi — rien n'est envoyé à Vinted. Recrée l'annonce toi-même en copiant/collant.</div>
     </div>`;
 }
 

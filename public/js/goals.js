@@ -46,7 +46,6 @@ function renderGoalsList() {
   if (!_goals.length) {
     el.innerHTML = `
       <div class="goals-empty">
-        <div style="font-size:32px;margin-bottom:12px">🎯</div>
         <div style="color:var(--t2);margin-bottom:16px">Aucun objectif pour l'instant</div>
         <button class="btn-primary" onclick="showNewGoalForm()">Créer un objectif</button>
       </div>`;

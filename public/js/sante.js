@@ -22,7 +22,7 @@ let _hl = { prevTab: null, prevBtn: null, timer: null, data: null, filter: '', l
 .hl-card.st-inactif,.hl-card.st-alerte{border-color:color-mix(in srgb,var(--fire2) 45%,var(--bd))}
 .hl-top{display:flex;align-items:center;gap:8px;min-width:0}
 .hl-name{font-size:14px;font-weight:600;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hl-src{margin-left:auto;font-size:11px;color:var(--t3);border:1px solid var(--bd);border-radius:10px;padding:1px 8px;white-space:nowrap}
+.hl-src{margin-left:auto;font-size:12px;color:var(--t3);border:1px solid var(--bd);border-radius:10px;padding:1px 8px;white-space:nowrap}
 .hl-dot{width:9px;height:9px;border-radius:50%;flex:0 0 9px;background:var(--t3)}
 .hl-dot.hd-ok{background:var(--green)}
 .hl-dot.hd-warn{background:var(--fire2)}
@@ -34,19 +34,19 @@ let _hl = { prevTab: null, prevBtn: null, timer: null, data: null, filter: '', l
 .hl-line .k{color:var(--t3)}
 .hl-msg{font-size:12px;color:var(--t3);margin-top:4px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .hl-err{font-size:12px;color:var(--red);margin-top:6px;overflow-wrap:anywhere}
-.hl-desc{font-size:11px;color:var(--t3);margin-top:6px}
+.hl-desc{font-size:12px;color:var(--t3);margin-top:6px}
 .hl-table{border:1px solid var(--bd);border-radius:8px;background:var(--surface);overflow:hidden}
 .hl-row{display:flex;gap:12px;align-items:baseline;padding:9px 14px;border-bottom:1px solid var(--bd);font-size:13px}
 .hl-row:last-child{border-bottom:0}
 .hl-row .l{color:var(--t2);flex:1 1 auto;min-width:0}
 .hl-row .v{color:var(--t1);text-align:right;white-space:nowrap}
-.hl-row .v small{display:block;color:var(--t3);font-size:11px}
+.hl-row .v small{display:block;color:var(--t3);font-size:12px}
 .hl-row .v.s-warn{color:var(--fire2)}.hl-row .v.s-bad{color:var(--red)}.hl-row .v.s-ok{color:var(--green)}
 .hl-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
 .hl-tile{border:1px solid var(--bd);border-radius:8px;background:var(--surface);padding:10px 12px;min-width:0}
-.hl-tile .t{font-size:11px;color:var(--t3)}
+.hl-tile .t{font-size:12px;color:var(--t3)}
 .hl-tile .n{font-size:16px;font-weight:600;color:var(--t1);margin-top:3px;overflow-wrap:anywhere}
-.hl-tile .d{font-size:11px;color:var(--t3);margin-top:2px}
+.hl-tile .d{font-size:12px;color:var(--t3);margin-top:2px}
 .hl-tile .n.s-warn{color:var(--fire2)}.hl-tile .n.s-bad{color:var(--red)}
 .hl-errbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .hl-errbar select{height:32px;width:auto;flex:0 1 320px;border:1px solid var(--ibd);border-radius:4px;background:var(--ibg);color:var(--t1);font-size:13px;padding:0 8px;max-width:100%}
@@ -55,7 +55,7 @@ let _hl = { prevTab: null, prevBtn: null, timer: null, data: null, filter: '', l
 .hl-e:last-child{border-bottom:0}
 .hl-e-top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;color:var(--t3)}
 .hl-e-top b{color:var(--t2);font-weight:600}
-.hl-e-n{border:1px solid var(--bd);border-radius:10px;padding:0 6px;font-size:11px}
+.hl-e-n{border:1px solid var(--bd);border-radius:10px;padding:0 6px;font-size:12px}
 .hl-e-line{color:var(--t1);margin-top:3px;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
 .hl-e.warn .hl-e-line{color:var(--t2)}
 .hl-empty{padding:16px 14px;color:var(--t3);font-size:13px}

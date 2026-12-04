@@ -303,6 +303,14 @@ function confidenceText(est) {
 // (le navigateur redécode &#039; en ' avant d'exécuter le code) → chaîne JSON échappée.
 function jsArg(v) { return escHtml(JSON.stringify(String(v ?? ''))); }
 
+// Prix au format français partout : 13,00 € (avant : €13.00, 13.00 €, 13,00 € selon les pages).
+// d = nombre de décimales ; une autre devise que l'euro garde son symbole devant.
+function fmtEur(v, cur, d = 2) {
+  if (v == null || v === '' || isNaN(Number(v))) return '—';
+  const n = Number(v).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  return !cur || cur === '€' || cur === 'EUR' ? n + ' €' : cur + n;
+}
+
 function escHtml(str) {
   return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
 }
@@ -547,7 +555,7 @@ function showIdleWithTabs() {
     </div>
     <div class="tab-pane" id="tab-idle-hist">
       <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
-        <button class="btn-test" onclick="showClearHistoryConfirm(this)" style="font-size:10px;padding:5px 12px;letter-spacing:2px">Vider l'historique</button>
+        <button class="btn-test" onclick="showClearHistoryConfirm(this)" style="font-size:11px;padding:5px 12px;letter-spacing:2px">Vider l'historique</button>
       </div>
       <div class="hist-section" id="histSection">${renderHistorySection()}</div>
     </div>
@@ -612,11 +620,11 @@ function renderVerdictBadge(v) {
   const seg = v.segment && v.segment !== 'raw' ? ` · ${escHtml(v.segment)}` : '';
   const tip = v.verdict === 'insufficient'
     ? `${v.count} vente(s) eBay sur 90 j — il en faut au moins 5`
-    : `${v.ratio} % de la médiane eBay 90 j (${Number(v.median).toFixed(2)} €, ${v.count} ventes)`;
+    : `${v.ratio} % de la médiane eBay 90 j (${fmtEur(v.median)}, ${v.count} ventes)`;
   // Écart à la médiane : "−28 %" (moins cher) / "+20 %" (plus cher)
   const diff = v.verdict === 'insufficient' ? null : v.ratio - 100;
   const pct = diff == null ? '' : ` ${diff > 0 ? '+' : diff < 0 ? '−' : ''}${Math.abs(diff)} %`;
-  return `<span title="${escHtml(tip)}" style="font-size:10px;padding:2px 6px;border:1px solid ${VERDICT_COLORS[v.verdict]};color:${VERDICT_COLORS[v.verdict]};border-radius:3px;white-space:nowrap">${v.emoji} ${escHtml(v.label)}${pct}${seg}</span>`;
+  return `<span title="${escHtml(tip)}" style="font-size:11px;padding:2px 6px;border:1px solid ${VERDICT_COLORS[v.verdict]};color:${VERDICT_COLORS[v.verdict]};border-radius:3px;white-space:nowrap">${v.emoji} ${escHtml(v.label)}${pct}${seg}</span>`;
 }
 
 function fmtTrend(t, label) {
@@ -631,7 +639,7 @@ function renderCoteLine(s, label = 'Cote 90 j') {
   const warn = s.enough ? '' : ' <span style="color:var(--t3)">(pas assez de ventes)</span>';
   const src = s.sources || {};
   const extra = [src.vinted ? `${src.vinted} Vinted` : '', src.ebaypi ? `${src.ebaypi} eBay relevée${src.ebaypi > 1 ? 's' : ''} par le Pi` : ''].filter(Boolean).join(', ');
-  return `${label} · min ${s.min.toFixed(2)} € · méd. <b>${s.median.toFixed(2)} €</b> · max ${s.max.toFixed(2)} € · ${s.count} vente${s.count > 1 ? 's' : ''}${extra ? ` (dont ${extra})` : ''}${warn} · ${fmtTrend(s.trend7, '7 j')} · ${fmtTrend(s.trend30, '30 j')}`;
+  return `${label} · min ${fmtEur(s.min)} · méd. <b>${fmtEur(s.median)}</b> · max ${fmtEur(s.max)} · ${s.count} vente${s.count > 1 ? 's' : ''}${extra ? ` (dont ${extra})` : ''}${warn} · ${fmtTrend(s.trend7, '7 j')} · ${fmtTrend(s.trend30, '30 j')}`;
 }
 
 // Bloc complet (onglet Analyse) : raw + une ligne par organisme/note gradée
@@ -640,20 +648,37 @@ function renderCoteLine(s, label = 'Cote 90 j') {
 function renderCoteBlock(cote, name = '', number = '') {
   if (!cote) return '';
   const salesBtn = name
-    ? `<button class="btn-ghost" style="font-size:10px;padding:2px 8px;margin-left:6px" data-name="${escHtml(name)}" data-number="${escHtml(number)}" onclick="toggleCoteSales(this)">Voir les ventes</button>`
+    ? `<button class="btn-ghost" style="font-size:12px;padding:3px 10px" data-name="${escHtml(name)}" data-number="${escHtml(number)}" onclick="toggleCoteSales(this)">Voir les ventes</button>`
     : '';
-  return `<div class="cote-block" style="margin:0 0 14px;padding:10px 14px;border:1px solid var(--bd);border-radius:2px;font-size:11px;color:var(--t2);line-height:1.8">
+  return `<div class="cote-block an-c90">
     <div class="cote-lines">${coteLinesHtml(cote, salesBtn)}</div>
-    <div style="font-size:9px;color:var(--t3)">Ventes eBay et Vinted enregistrées par PokéBot · verdict : bonne affaire &lt; 85 % de la médiane, trop cher &gt; 115 %</div>
+    <div class="an-note">Ventes eBay et Vinted enregistrées par PokéBot · verdict : bonne affaire &lt; 85 % de la médiane, trop cher &gt; 115 %</div>
     <div class="cote-sales"></div>
   </div>`;
 }
 
 // Lignes de cote (raw + gradées), séparées pour être recalculées après « Retirer » / « Remettre »
+// (étape 2 lisibilité, 4 déc. 2026) : un tableau état × min / méd. / max / ventes / 7 j / 30 j
+// au lieu d'une longue ligne ; sur téléphone, chaque état devient une petite grille.
 function coteLinesHtml(cote, salesBtn = '') {
   const graded = Object.entries(cote.graded || {}).sort((a, b) => b[1].count - a[1].count);
-  return `<div>${renderCoteLine(cote.raw, 'Cote 90 j (Near Mint / Mint / Excellent)')}${salesBtn}</div>
-    ${graded.map(([seg, s]) => `<div>${renderCoteLine(s, seg === 'Abîmées' ? 'Abîmées (Very Good, Poor, Bon état…)' : escHtml(seg))}</div>`).join('')}`;
+  const trend = t => t == null ? '<span class="c90-nil">—</span>' : `<span style="color:${t > 0 ? 'var(--green)' : t < 0 ? 'var(--red)' : 'var(--t2)'}">${t > 0 ? '+' : ''}${t}%</span>`;
+  const cell = (k, v) => `<div class="c90-c"><span class="c90-k">${k}</span>${v}</div>`;
+  const row = (s, label) => {
+    if (!s || !s.count) return `<div class="c90-row"><div class="c90-lab">${label}</div><div class="c90-none">aucune vente enregistrée</div></div>`;
+    const src = s.sources || {};
+    const extra = [src.vinted ? `${src.vinted} Vinted` : '', src.ebaypi ? `${src.ebaypi} eBay relevée${src.ebaypi > 1 ? 's' : ''} par le Pi` : ''].filter(Boolean).join(', ');
+    const sub = [extra ? `dont ${extra}` : '', s.enough ? '' : 'pas assez de ventes'].filter(Boolean).join(' · ');
+    return `<div class="c90-row"><div class="c90-lab">${label}${sub ? `<small>${sub}</small>` : ''}</div>
+      ${cell('Min', fmtEur(s.min))}${cell('Méd.', `<b>${fmtEur(s.median)}</b>`)}${cell('Max', fmtEur(s.max))}
+      ${cell('Ventes', s.count)}${cell('7 j', trend(s.trend7))}${cell('30 j', trend(s.trend30))}</div>`;
+  };
+  return `<div class="c90-head"><span class="c90-title">Cote 90 j</span>${salesBtn}</div>
+    <div class="c90">
+      <div class="c90-row c90-th"><div>État</div><div>Min</div><div>Méd.</div><div>Max</div><div>Ventes</div><div>7 j</div><div>30 j</div></div>
+      ${row(cote.raw, 'Near Mint / Mint / Excellent')}
+      ${graded.map(([seg, s]) => row(s, seg === 'Abîmées' ? 'Abîmées (Very Good, Poor, Bon état…)' : escHtml(seg))).join('')}
+    </div>`;
 }
 
 const SALE_SOURCE_LABEL = { vinted: 'Vinted', 'ebay-enchere': 'eBay enchère (Pi)', 'ebay-achat': 'eBay achat immédiat (Pi)' };
@@ -672,11 +697,11 @@ async function toggleCoteSales(btn) {
       ${s.img ? `<img src="${escHtml(ebayThumb(s.img))}" loading="lazy" style="width:32px;height:32px;object-fit:cover;border-radius:2px">` : '<div style="width:32px"></div>'}
       <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t1)" title="${escHtml(s.title)}">${escHtml(s.title || s.card_name)}</div>
       <span style="color:var(--t3);white-space:nowrap">${s.condition ? escHtml(s.condition) + ' · ' : ''}${escHtml(SALE_SOURCE_LABEL[s.source] || 'eBay')} · ${new Date(s.at).toLocaleDateString('fr-FR')}</span>
-      <b style="white-space:nowrap">${Number(s.price).toFixed(2)} €</b>
+      <b style="white-space:nowrap">${fmtEur(s.price)}</b>
       ${s.link ? `<a href="${escHtml(ebayItemLink(s.link))}" target="_blank" rel="noopener" style="color:var(--t2)">↗</a>` : ''}
-      <button class="btn-ghost" style="font-size:10px;padding:2px 6px" onclick="toggleSaleExcluded(${s.id}, ${s.excluded ? 'false' : 'true'}, this)">${s.excluded ? 'Remettre' : 'Retirer'}</button>
+      <button class="btn-ghost" style="font-size:11px;padding:2px 6px" onclick="toggleSaleExcluded(${s.id}, ${s.excluded ? 'false' : 'true'}, this)">${s.excluded ? 'Remettre' : 'Retirer'}</button>
     </div>`).join('')}</div>
-    <div style="font-size:9px;color:var(--t3);margin-top:4px">Une vente retirée ne compte plus : la cote et la courbe se recalculent aussitôt.</div>`;
+    <div style="font-size:11px;color:var(--t3);margin-top:4px">Une vente retirée ne compte plus : la cote et la courbe se recalculent aussitôt.</div>`;
 }
 
 async function toggleSaleExcluded(id, excluded, btn) {
@@ -718,7 +743,7 @@ const coteSegLabel = seg => seg === 'raw' ? 'Normale' : seg;
 
 function coteChartHtml(name, number = '', segment = 'raw') {
   return `<div class="cote-chart" data-pending="1" data-name="${escHtml(name)}" data-number="${escHtml(number)}" data-seg="${escHtml(segment || 'raw')}"
-    style="margin:0 0 14px;padding:12px 16px;border:1px solid var(--bd);border-radius:4px;background:var(--surface)"><div style="font-size:11px;color:var(--t3)">Chargement de la courbe…</div></div>`;
+    style="margin:0 0 14px;padding:12px 16px;border:1px solid var(--bd);border-radius:4px;background:var(--surface)"><div style="font-size:12px;color:var(--t3)">Chargement de la courbe…</div></div>`;
 }
 
 function loadCoteCharts(root = document) {
@@ -732,7 +757,7 @@ async function loadCoteChart(el) {
   const d = await fetch(`/api/cote/history?name=${encodeURIComponent(el.dataset.name)}&number=${encodeURIComponent(el.dataset.number)}`, { credentials: 'include' })
     .then(r => r.json()).catch(() => ({ success: false }));
   if (!el.isConnected) return;
-  if (!d.success) { el.innerHTML = '<div style="font-size:11px;color:var(--t3)">Impossible de charger la courbe</div>'; return; }
+  if (!d.success) { el.innerHTML = '<div style="font-size:12px;color:var(--t3)">Impossible de charger la courbe</div>'; return; }
   _coteHistMemo[key] = d;
   renderCoteChart(el, d);
 }
@@ -744,16 +769,16 @@ function renderCoteChart(el, d) {
   const h = seg ? d.segments[seg] : null;
   const on = 'border-color:var(--ice2);color:var(--ice2)';
   const segBtns = segs.length > 1 ? segs.map(s =>
-    `<button class="btn-ghost" style="font-size:10px;padding:2px 8px;${s === seg ? on : ''}" data-seg="${escHtml(s)}" onclick="switchCoteChartSeg(this)">${escHtml(coteSegLabel(s))} · ${d.segments[s].sales.length}</button>`).join('') : '';
+    `<button class="btn-ghost" style="font-size:11px;padding:2px 8px;${s === seg ? on : ''}" data-seg="${escHtml(s)}" onclick="switchCoteChartSeg(this)">${escHtml(coteSegLabel(s))} · ${d.segments[s].sales.length}</button>`).join('') : '';
   const lines = coteChartLines();
   const chips = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${segBtns}
-    <button class="btn-ghost" style="font-size:10px;padding:2px 8px;margin-left:auto;${lines ? on : ''}" onclick="toggleCoteChartLines(this)">Relier les points</button></div>`;
+    <button class="btn-ghost" style="font-size:11px;padding:2px 8px;margin-left:auto;${lines ? on : ''}" onclick="toggleCoteChartLines(this)">Relier les points</button></div>`;
   const head = `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-    <div style="font-size:11px;font-weight:600;color:var(--t1)">Évolution de la cote${seg && seg !== 'raw' ? ' · ' + escHtml(seg) : ''}</div>
-    <div style="font-size:11px;color:var(--t2)">${h && h.points.length ? coteChartSummary(h.points) : ''}</div></div>`;
+    <div style="font-size:12px;font-weight:600;color:var(--t1)">Évolution de la cote${seg && seg !== 'raw' ? ' · ' + escHtml(seg) : ''}</div>
+    <div style="font-size:12px;color:var(--t2)">${h && h.points.length ? coteChartSummary(h.points) : ''}</div></div>`;
   const body = !h || !h.points.length
-    ? '<div style="font-size:11px;color:var(--t3)">Pas encore de vente enregistrée pour cette carte : la courbe se remplira au fil des ventes repérées par le Pi.</div>'
-    : buildCoteChartSvg(h, d.minSales || 5, lines) + `<div style="font-size:9px;color:var(--t3);margin-top:6px">${lines ? 'Ligne bleue' : 'Points bleus'} : estimation de chaque jour${lines ? ` (pointillés : moins de ${d.minSales || 5} ventes, peu fiable)` : ''} · points gris : ventes${d.lang === 'toutes' ? ' · toutes langues' : ' · cartes FR'} · prix vendeur hors frais</div>`;
+    ? '<div style="font-size:12px;color:var(--t3)">Pas encore de vente enregistrée pour cette carte : la courbe se remplira au fil des ventes repérées par le Pi.</div>'
+    : buildCoteChartSvg(h, d.minSales || 5, lines) + `<div style="font-size:11px;color:var(--t3);margin-top:6px">${lines ? 'Ligne bleue' : 'Points bleus'} : estimation de chaque jour${lines ? ` (pointillés : moins de ${d.minSales || 5} ventes, peu fiable)` : ''} · points gris : ventes${d.lang === 'toutes' ? ' · toutes langues' : ' · cartes FR'} · prix vendeur hors frais</div>`;
   el.innerHTML = head + chips + body;
 }
 
@@ -791,7 +816,7 @@ function switchCoteChartSeg(btn) {
 // « 12,50 € aujourd'hui · 30 j : +8 % » (comparé au point le plus proche d'il y a 30 jours)
 function coteChartSummary(points) {
   const last = points[points.length - 1];
-  const eur = v => Number(v).toFixed(2).replace('.', ',') + ' €';
+  const eur = v => fmtEur(v);
   const ref = points.find(p => p.at >= last.at - 30 * 86400000);
   const pct = ref && ref !== last && ref.median ? Math.round((last.median - ref.median) / ref.median * 1000) / 10 : null;
   const color = pct > 0 ? 'var(--green)' : pct < 0 ? 'var(--red)' : 'var(--t2)';
@@ -817,7 +842,7 @@ function buildCoteChartSvg(h, minSales, withLines = false) {
   const span = Math.max(t1 - t0, 86400000);
   const cx = t => PL + (t - t0) / span * (W - PL - PR);
   const cy = v => PT + (1 - (v - minV) / (maxV - minV)) * (H - PT - PB);
-  const eur = v => Number(v).toFixed(2).replace('.', ',') + ' €';
+  const eur = v => fmtEur(v);
   const day = t => new Date(t).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
 
   const grid = [0, 0.5, 1].map(f => minV + f * (maxV - minV)).map(v => `<line x1="${PL}" y1="${cy(v).toFixed(1)}" x2="${W - PR}" y2="${cy(v).toFixed(1)}" stroke="var(--bd)" stroke-width="0.5" stroke-dasharray="3,3"/>
@@ -833,7 +858,7 @@ function buildCoteChartSvg(h, minSales, withLines = false) {
   const many = withLines && pts.length > 31; // ligne + plus d'un mois de points : la ligne seule, points invisibles (survol)
   const hover = pts.map(p => `<circle cx="${cx(p.at).toFixed(1)}" cy="${cy(p.median).toFixed(1)}" r="${many ? 4 : withLines ? 3 : 3.5}" fill="${many ? 'transparent' : 'var(--ice2)'}" stroke="${many ? 'none' : 'var(--surface)'}" stroke-width="1.5"><title>${new Date(p.at).toLocaleDateString('fr-FR')} : ${eur(p.median)} (${p.count} vente${p.count > 1 ? 's' : ''} sur ${p.days} j)</title></circle>`).join('');
   return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block" onclick="showCoteChartTip(event,this)">${grid}${xl}${dots}${lines}${hover}</svg><div class="cote-tip" hidden></div>`
-    + (hidden ? `<div style="font-size:9px;color:var(--t3)">${hidden} vente${hidden > 1 ? 's' : ''} très éloignée${hidden > 1 ? 's' : ''} de la cote non affichée${hidden > 1 ? 's' : ''}</div>` : '');
+    + (hidden ? `<div style="font-size:11px;color:var(--t3)">${hidden} vente${hidden > 1 ? 's' : ''} très éloignée${hidden > 1 ? 's' : ''} de la cote non affichée${hidden > 1 ? 's' : ''}</div>` : '');
 }
 
 // ─── BANDEAU ÉTAT EBAY (admin) ────────────────────────────────────────────────

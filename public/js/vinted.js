@@ -79,12 +79,12 @@ function renderVintedTab() {
         <div id="vwPickerZone">${_vwManualMode ? renderVwManualInputs() : renderVwSearchZone()}</div>
 
         <div class="vinted-form-row" style="margin-top:14px;grid-template-columns:1fr 1fr 1fr">
-          <div class="goal-form-field"><label>Prix mini (€) <span style="opacity:.4;font-size:9px">(opt.)</span></label><input type="number" id="vwMinPrice" placeholder="0" min="0" step="0.5"></div>
+          <div class="goal-form-field"><label>Prix mini (€) <span style="opacity:.4;font-size:11px">(opt.)</span></label><input type="number" id="vwMinPrice" placeholder="0" min="0" step="0.5"></div>
           <div class="goal-form-field"><label>Prix max (€)</label><input type="number" id="vwMaxPrice" placeholder="50" min="0" step="0.5"></div>
-          <div class="goal-form-field"><label>Salon Discord <span style="opacity:.4;font-size:9px">(opt.)</span></label><select id="vwChannel"><option value="">— Aucun —</option></select></div>
+          <div class="goal-form-field"><label>Salon Discord <span style="opacity:.4;font-size:11px">(opt.)</span></label><select id="vwChannel"><option value="">— Aucun —</option></select></div>
         </div>
         <div class="vinted-form-row">
-          <div class="goal-form-field"><label>Fréquence de recherche (sec) <span style="opacity:.4;font-size:9px">(mini 15)</span></label><input type="number" id="vwCheckInterval" value="900" min="15" step="1"></div>
+          <div class="goal-form-field"><label>Fréquence de recherche (sec) <span style="opacity:.4;font-size:11px">(mini 15)</span></label><input type="number" id="vwCheckInterval" value="900" min="15" step="1"></div>
           <div class="toggle-row"><span class="toggle-label">Me ping sur Discord</span><label class="tog"><input type="checkbox" id="vwPingOnAlert"><span class="tog-sl"></span></label></div>
         </div>
         <button class="btn-primary" onclick="createVintedWatch()">+ Ajouter l'alerte</button>
@@ -93,14 +93,14 @@ function renderVintedTab() {
 
       <div class="vinted-form">
         <div class="vinted-add-title">Réglages</div>
-        <div class="goal-form-field"><label>Salon définitif <span style="opacity:.4;font-size:9px">(cible du bouton « Transférer » sur une alerte)</span></label></div>
+        <div class="goal-form-field"><label>Salon définitif <span style="opacity:.4;font-size:11px">(cible du bouton « Transférer » sur une alerte)</span></label></div>
         <div class="vinted-form-row">
           <select id="vwTransferChannel"><option value="">— Non configuré —</option></select>
           <button class="btn-primary" onclick="saveVintedTransferChannel()">Enregistrer</button>
         </div>
         <div class="auth-error" id="vwTransferError" style="margin-top:6px"></div>
 
-        <div class="goal-form-field" style="margin-top:16px"><label>Ton ID Discord <span style="opacity:.4;font-size:9px">(mentionné quand « Me ping » est activé sur une alerte — clic droit sur ton profil → Copier l'ID, mode développeur requis)</span></label></div>
+        <div class="goal-form-field" style="margin-top:16px"><label>Ton ID Discord <span style="opacity:.4;font-size:11px">(mentionné quand « Me ping » est activé sur une alerte — clic droit sur ton profil → Copier l'ID, mode développeur requis)</span></label></div>
         <div class="vinted-form-row">
           <input type="text" id="vwPingUserId" placeholder="ex: 123456789012345678" value="${escHtml(_vintedPingConfig?.discordUserId || '')}">
           <button class="btn-primary" onclick="saveVintedPingConfig()">Enregistrer</button>
@@ -119,8 +119,8 @@ function renderVintedTab() {
         ${_vintedShowDismissed ? 'Annonces masquées' : 'Annonces trouvées'}${_vintedAlertsFilterWatchName ? ` — ${escHtml(_vintedAlertsFilterWatchName)} (${filteredAlerts.length})` : ''}
       </div>
       <div style="display:flex;gap:8px;align-items:center">
-        <span id="vintedCheckAllStatus" style="font-size:10px;color:var(--t3)"></span>
-        ${!_vintedShowDismissed && filteredAlerts.length ? `<button class="btn-ghost" id="vintedCheckAllBtn" onclick="checkAllVintedAlerts()">🔎 Tout vérifier (${filteredAlerts.length})</button>` : ''}
+        <span id="vintedCheckAllStatus" style="font-size:11px;color:var(--t3)"></span>
+        ${!_vintedShowDismissed && filteredAlerts.length ? `<button class="btn-ghost" id="vintedCheckAllBtn" onclick="checkAllVintedAlerts()">Tout vérifier (${filteredAlerts.length})</button>` : ''}
         ${_vintedAlertsFilterWatchId !== null ? '<button class="btn-ghost" onclick="filterVintedAlertsByWatch(null)">✕ Fermer</button>' : ''}
         ${_vintedAlertsFilterWatchId !== null ? `<button class="btn-ghost" onclick="toggleVintedDismissedView()">${_vintedShowDismissed ? '← Retour aux annonces actives' : 'Voir les annonces masquées'}</button>` : ''}
       </div>
@@ -227,8 +227,8 @@ function renderVwSearchZone() {
 function renderVwManualInputs() {
   return `
     <div class="goal-form-field"><label>Nom de la carte</label><input type="text" id="vwCardName" placeholder="ex: Dracaufeu ex"></div>
-    <div class="goal-form-field"><label>N° <span style="opacity:.4;font-size:9px">(opt.)</span></label><input type="text" id="vwCardNumber" placeholder="234/091"></div>
-    <div style="font-size:10px;color:var(--t3);margin:4px 0 8px">⚠ Pas de comparaison d'image possible en saisie manuelle (pas d'image de référence)</div>
+    <div class="goal-form-field"><label>N° <span style="opacity:.4;font-size:11px">(opt.)</span></label><input type="text" id="vwCardNumber" placeholder="234/091"></div>
+    <div style="font-size:11px;color:var(--t3);margin:4px 0 8px">⚠ Pas de comparaison d'image possible en saisie manuelle (pas d'image de référence)</div>
     <button class="btn-ghost" onclick="toggleVwManualMode(false)">Rechercher la carte à la place</button>`;
 }
 
@@ -403,7 +403,7 @@ function renderVintedWatch(w) {
           ${img}
           <div class="vinted-watch-info">
             <div class="vinted-watch-name">${escHtml(w.card_name)}${w.card_number ? ' <span class="vinted-watch-num">#' + escHtml(w.card_number) + '</span>' : ''}</div>
-            <div class="vinted-watch-meta">${w.min_price != null ? `entre ${w.min_price.toFixed(2)} € et ${w.max_price.toFixed(2)} €` : `sous ${w.max_price.toFixed(2)} €`} · ⏱ ${formatVintedInterval(w.check_interval_seconds)}${w.channel_id ? ' · 🔔 Discord actif' : ''}${w.ping_on_alert ? ' · 📣 Ping actif' : ''}</div>
+            <div class="vinted-watch-meta">${w.min_price != null ? `entre ${fmtEur(w.min_price)} et ${fmtEur(w.max_price)}` : `sous ${fmtEur(w.max_price)}`} · toutes les ${formatVintedInterval(w.check_interval_seconds)}${w.channel_id ? ' · Discord actif' : ''}${w.ping_on_alert ? ' · 📣 Ping actif' : ''}</div>
           </div>
         </div>
         <div class="vinted-watch-actions" onclick="event.stopPropagation()">
@@ -434,14 +434,14 @@ function renderVintedWatchEdit(w) {
           onload="this.closest('.vinted-watch-edit-img').style.display=''">
       </div>
       <div class="goal-form-field"><label>Nom de la carte</label><input type="text" id="vwEditName${w.id}" value="${escHtml(w.card_name)}"></div>
-      <div class="goal-form-field"><label>N° <span style="opacity:.4;font-size:9px">(opt.)</span></label><input type="text" id="vwEditNumber${w.id}" value="${escHtml(w.card_number || '')}"></div>
-      <div class="goal-form-field"><label>Prix mini (€) <span style="opacity:.4;font-size:9px">(opt.)</span></label><input type="number" id="vwEditMinPrice${w.id}" value="${w.min_price ?? ''}" min="0" step="0.5"></div>
+      <div class="goal-form-field"><label>N° <span style="opacity:.4;font-size:11px">(opt.)</span></label><input type="text" id="vwEditNumber${w.id}" value="${escHtml(w.card_number || '')}"></div>
+      <div class="goal-form-field"><label>Prix mini (€) <span style="opacity:.4;font-size:11px">(opt.)</span></label><input type="number" id="vwEditMinPrice${w.id}" value="${w.min_price ?? ''}" min="0" step="0.5"></div>
       <div class="goal-form-field"><label>Prix max (€)</label><input type="number" id="vwEditPrice${w.id}" value="${w.max_price}" min="0" step="0.5"></div>
       <div class="goal-form-field"><label>Salon Discord</label><select id="vwEditChannel${w.id}"><option value="">— Aucun —</option></select></div>
-      <div class="goal-form-field"><label>Fréquence (sec) <span style="opacity:.4;font-size:9px">(mini 15)</span></label><input type="number" id="vwEditCheckInterval${w.id}" value="${w.check_interval_seconds || 900}" min="15" step="1"></div>
+      <div class="goal-form-field"><label>Fréquence (sec) <span style="opacity:.4;font-size:11px">(mini 15)</span></label><input type="number" id="vwEditCheckInterval${w.id}" value="${w.check_interval_seconds || 900}" min="15" step="1"></div>
       <div class="toggle-row"><span class="toggle-label">Me ping sur Discord</span><label class="tog"><input type="checkbox" id="vwEditPingOnAlert${w.id}" ${w.ping_on_alert ? 'checked' : ''}><span class="tog-sl"></span></label></div>
       <div class="goal-form-field vinted-watch-edit-full">
-        <label>Image de référence (URL) <span style="opacity:.4;font-size:9px">(pour la comparaison visuelle — optionnel, laisser vide pour effacer)</span></label>
+        <label>Image de référence (URL) <span style="opacity:.4;font-size:11px">(pour la comparaison visuelle — optionnel, laisser vide pour effacer)</span></label>
         <input type="text" id="vwEditImage${w.id}" value="${escHtml(img)}" placeholder="https://…"
           oninput="const p=document.getElementById('vwEditImagePreview${w.id}');p.src=this.value">
       </div>
@@ -483,7 +483,7 @@ async function saveVintedWatchEdit(id) {
 function renderVintedAlert(a, dismissed) {
   const date = new Date(a.found_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const simBadge = (a.similarity !== null && a.similarity !== undefined)
-    ? `<span class="vinted-sim-badge" title="Points de l'image de référence retrouvés dans la photo — 50 % et plus : même visuel" style="${a.similarity >= 50 ? 'color:var(--green)' : 'color:var(--t3)'}">🖼️ ${a.similarity >= 50 ? 'Même visuel' : 'Visuel différent'} ~${a.similarity}%</span>` : '';
+    ? `<span class="vinted-sim-badge" title="Points de l'image de référence retrouvés dans la photo — 50 % et plus : même visuel" style="${a.similarity >= 50 ? 'color:var(--green)' : 'color:var(--t3)'}">${a.similarity >= 50 ? 'Même visuel' : 'Visuel différent'} ~${a.similarity}%</span>` : '';
   const actionBtn = dismissed
     ? `<button class="btn-ghost" onclick="restoreVintedAlert(${a.id})">↩ Restaurer</button>`
     : `<button class="btn-ghost" onclick="dismissVintedAlert(${a.id})">Masquer</button>`;
@@ -494,12 +494,12 @@ function renderVintedAlert(a, dismissed) {
         <div class="vinted-alert-title">${escHtml(a.title)}</div>
         <div class="vinted-alert-meta">pour « ${escHtml(a.card_name)} » · ${date}</div>
         <div class="vinted-alert-row">
-          <span class="vinted-alert-price">${a.price.toFixed(2)} €</span>
+          <span class="vinted-alert-price">${fmtEur(a.price)}</span>
           ${renderVerdictBadge(a.verdict)}
           ${simBadge}
           <a href="${escHtml(a.url)}" target="_blank" rel="noopener" class="btn-primary" style="text-decoration:none">Voir sur Vinted ↗</a>
-          <button class="btn-ghost" id="vintedCheckBtn${a.id}" onclick="checkVintedAlertAvailability(${a.id})">🔎 Vérifier</button>
-          <span id="vintedCheckStatus${a.id}" style="font-size:10px"></span>
+          <button class="btn-ghost" id="vintedCheckBtn${a.id}" onclick="checkVintedAlertAvailability(${a.id})">Vérifier</button>
+          <span id="vintedCheckStatus${a.id}" style="font-size:11px"></span>
           ${actionBtn}
         </div>
       </div>
@@ -553,8 +553,8 @@ async function checkVintedAlertAvailability(id) {
     if (!res.success) { if (status) { status.style.color = 'var(--fire2)'; status.textContent = '⚠ ' + (res.error || 'Erreur'); } return null; }
     const labels = {
       available: ['Toujours disponible', 'var(--green)'],
-      sold: ['❌ Vendue', 'var(--fire2)'],
-      removed: ['❌ Supprimée', 'var(--fire2)'],
+      sold: ['Vendue', 'var(--fire2)'],
+      removed: ['Supprimée', 'var(--fire2)'],
     };
     const [text, color] = labels[res.status] || ['⚠ Statut inconnu', 'var(--t3)'];
     if (status) { status.style.color = color; status.textContent = text; }

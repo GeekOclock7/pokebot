@@ -25,10 +25,10 @@
   .vinted-form-row>input:first-child:not(:last-child){grid-column:1/-1}
 
   /* 2. Petits textes : styles écrits dans le code (style="font-size:8/9/10px") */
-  .shell [style*="font-size:8px"],.shell [style*="font-size:9px"],
-  .ct-overlay [style*="font-size:8px"],.ct-overlay [style*="font-size:9px"]{font-size:11px!important}
-  .shell [style*="font-size:10px"],.ct-overlay [style*="font-size:10px"]{font-size:12px!important}
-  .shell [style*="font-size:9.5px"],.shell [style*="font-size:10.5px"]{font-size:12px!important}
+  .shell [style*="font-size:11px"],.shell [style*="font-size:11px"],
+  .ct-overlay [style*="font-size:11px"],.ct-overlay [style*="font-size:11px"]{font-size:12px!important}
+  .shell [style*="font-size:11px"],.ct-overlay [style*="font-size:11px"]{font-size:12px!important}
+  .shell [style*="font-size:11px"],.shell [style*="font-size:11px"]{font-size:12px!important}
   .ct-sub,.ct-meta,.ct-num,.ct-var{font-size:12px!important}
 
   /* 3. Boutons plus faciles à toucher */
