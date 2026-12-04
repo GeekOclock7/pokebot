@@ -122,10 +122,10 @@ async function populateRadarChannelSelect() {
 function radarStatusInfo(w) {
   if (!w.last_checked_at) return { label: 'Jamais vérifié', color: 'var(--t3)' };
   const when = new Date(w.last_checked_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  if (w.last_status === 'in_stock') return { label: `🟢 En stock (vérifié ${when})`, color: 'var(--green)' };
-  if (w.last_status === 'invitation_only') return { label: `🎟️ Sur invitation — pas d'achat direct (vérifié ${when})`, color: '#f5a623' };
-  if (w.last_status === 'out_of_stock') return { label: `🔴 Rupture (vérifié ${when})`, color: 'var(--fire2)' };
-  return { label: `⚪ Statut inconnu (vérifié ${when})`, color: 'var(--t3)' };
+  if (w.last_status === 'in_stock') return { label: `En stock (vérifié ${when})`, color: 'var(--green)' };
+  if (w.last_status === 'invitation_only') return { label: `Sur invitation — pas d'achat direct (vérifié ${when})`, color: '#f5a623' };
+  if (w.last_status === 'out_of_stock') return { label: `Rupture (vérifié ${when})`, color: 'var(--fire2)' };
+  return { label: `Statut inconnu (vérifié ${when})`, color: 'var(--t3)' };
 }
 
 let _radarEditingId = null;
@@ -137,15 +137,15 @@ function renderRadarWatch(w) {
     <div class="vinted-watch-row ${w.enabled ? '' : 'disabled'}">
       <div class="vinted-watch-main" onclick="toggleRadarEdit(${w.id})">
         <div class="vinted-watch-leftinfo">
-          <div class="goal-card-no-img">📦</div>
+          <div class="goal-card-no-img"></div>
           <div class="vinted-watch-info">
             <div class="vinted-watch-name">${escHtml(w.label)}</div>
-            <div class="vinted-watch-meta" style="color:${status.color}">${status.label} · ⏱ ${formatVintedInterval(w.check_interval_seconds)}${w.channel_id ? ' · 🔔 Discord actif' : ''}</div>
+            <div class="vinted-watch-meta" style="color:${status.color}">${status.label} · toutes les ${formatVintedInterval(w.check_interval_seconds)}${w.channel_id ? ' · Discord actif' : ''}</div>
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center" onclick="event.stopPropagation()">
           <a href="${escHtml(w.url)}" target="_blank" rel="noopener" class="btn-ghost">Voir ↗</a>
-          <button class="btn-ghost" onclick="checkRadarWatchNow(${w.id},this)">🔎 Vérifier</button>
+          <button class="btn-ghost" onclick="checkRadarWatchNow(${w.id},this)">Vérifier</button>
           <button class="btn-ghost" onclick="toggleRadarWatch(${w.id})">${w.enabled ? '⏸' : '▶'}</button>
           <button class="btn-ghost" onclick="deleteRadarWatch(${w.id})">✕</button>
         </div>
@@ -222,7 +222,7 @@ async function checkRadarWatchNow(id, btn) {
   try {
     const res = await fetch(`/api/restock-watches/${id}/check`, { method: 'POST', credentials: 'include' }).then(r => r.json());
     if (res.success) {
-      const labels = { in_stock: '✓ En stock', invitation_only: '🎟️ Sur invitation (pas d\'achat direct)', out_of_stock: '✓ Toujours en rupture', unknown: '⚠ Statut inconnu (page bloquée ?)' };
+      const labels = { in_stock: '✓ En stock', invitation_only: 'Sur invitation (pas d\'achat direct)', out_of_stock: '✓ Toujours en rupture', unknown: '⚠ Statut inconnu (page bloquée ?)' };
       toast(labels[res.status] || '✓ Vérifié');
       loadRadarTab();
     } else toast(res.error || 'Erreur', 'err');

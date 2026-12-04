@@ -524,7 +524,7 @@ async function loadVintedDeals(name, number, median, variant = '') {
   const el = document.getElementById('vintedDeals');
   if (!el || !name) return;
   const key = `${name}|${number}|${variant}`;
-  el.innerHTML = '<div class="no-res" style="margin-bottom:14px">🔎 Recherche des annonces Vinted sous la médiane…</div>';
+  el.innerHTML = '<div class="no-res" style="margin-bottom:14px">Recherche des annonces Vinted sous la médiane…</div>';
   try {
     const d = _vintedDealsMemo[key] || await fetch(`/api/vinted-deals?name=${encodeURIComponent(name)}&number=${encodeURIComponent(number)}&median=${median || ''}&variant=${encodeURIComponent(variant)}`, { credentials: 'include' }).then(r => r.json());
     if (d.success) _vintedDealsMemo[key] = d;

@@ -1321,3 +1321,11 @@ html.dark{--t3:#8E8E98}
   .tr-c90{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px}
   .tr-c90-lab{grid-column:1/-1}
 }
+
+/* ── Lisibilité, étape 4 : finitions (4 déc. 2026) ── */
+.ct-warn{color:var(--fire2)}
+.ct-acc-h{font-size:12px;color:var(--t2);margin-bottom:6px}
+.ct-acc{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;max-width:760px}
+.ct-acc-t{background:var(--raise);border-radius:var(--r-ctl);padding:8px 10px;font-size:12px;color:var(--t2);line-height:1.35}
+.ct-acc-t span,.ct-acc-t small{display:block;font-size:12px}
+.ct-acc-t b{display:block;font-size:14px;color:var(--t1);font-weight:600}

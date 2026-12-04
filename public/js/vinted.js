@@ -120,7 +120,7 @@ function renderVintedTab() {
       </div>
       <div style="display:flex;gap:8px;align-items:center">
         <span id="vintedCheckAllStatus" style="font-size:11px;color:var(--t3)"></span>
-        ${!_vintedShowDismissed && filteredAlerts.length ? `<button class="btn-ghost" id="vintedCheckAllBtn" onclick="checkAllVintedAlerts()">🔎 Tout vérifier (${filteredAlerts.length})</button>` : ''}
+        ${!_vintedShowDismissed && filteredAlerts.length ? `<button class="btn-ghost" id="vintedCheckAllBtn" onclick="checkAllVintedAlerts()">Tout vérifier (${filteredAlerts.length})</button>` : ''}
         ${_vintedAlertsFilterWatchId !== null ? '<button class="btn-ghost" onclick="filterVintedAlertsByWatch(null)">✕ Fermer</button>' : ''}
         ${_vintedAlertsFilterWatchId !== null ? `<button class="btn-ghost" onclick="toggleVintedDismissedView()">${_vintedShowDismissed ? '← Retour aux annonces actives' : 'Voir les annonces masquées'}</button>` : ''}
       </div>
@@ -403,7 +403,7 @@ function renderVintedWatch(w) {
           ${img}
           <div class="vinted-watch-info">
             <div class="vinted-watch-name">${escHtml(w.card_name)}${w.card_number ? ' <span class="vinted-watch-num">#' + escHtml(w.card_number) + '</span>' : ''}</div>
-            <div class="vinted-watch-meta">${w.min_price != null ? `entre ${fmtEur(w.min_price)} et ${fmtEur(w.max_price)}` : `sous ${fmtEur(w.max_price)}`} · ⏱ ${formatVintedInterval(w.check_interval_seconds)}${w.channel_id ? ' · 🔔 Discord actif' : ''}${w.ping_on_alert ? ' · 📣 Ping actif' : ''}</div>
+            <div class="vinted-watch-meta">${w.min_price != null ? `entre ${fmtEur(w.min_price)} et ${fmtEur(w.max_price)}` : `sous ${fmtEur(w.max_price)}`} · toutes les ${formatVintedInterval(w.check_interval_seconds)}${w.channel_id ? ' · Discord actif' : ''}${w.ping_on_alert ? ' · 📣 Ping actif' : ''}</div>
           </div>
         </div>
         <div class="vinted-watch-actions" onclick="event.stopPropagation()">
@@ -483,7 +483,7 @@ async function saveVintedWatchEdit(id) {
 function renderVintedAlert(a, dismissed) {
   const date = new Date(a.found_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const simBadge = (a.similarity !== null && a.similarity !== undefined)
-    ? `<span class="vinted-sim-badge" title="Points de l'image de référence retrouvés dans la photo — 50 % et plus : même visuel" style="${a.similarity >= 50 ? 'color:var(--green)' : 'color:var(--t3)'}">🖼️ ${a.similarity >= 50 ? 'Même visuel' : 'Visuel différent'} ~${a.similarity}%</span>` : '';
+    ? `<span class="vinted-sim-badge" title="Points de l'image de référence retrouvés dans la photo — 50 % et plus : même visuel" style="${a.similarity >= 50 ? 'color:var(--green)' : 'color:var(--t3)'}">${a.similarity >= 50 ? 'Même visuel' : 'Visuel différent'} ~${a.similarity}%</span>` : '';
   const actionBtn = dismissed
     ? `<button class="btn-ghost" onclick="restoreVintedAlert(${a.id})">↩ Restaurer</button>`
     : `<button class="btn-ghost" onclick="dismissVintedAlert(${a.id})">Masquer</button>`;
@@ -498,7 +498,7 @@ function renderVintedAlert(a, dismissed) {
           ${renderVerdictBadge(a.verdict)}
           ${simBadge}
           <a href="${escHtml(a.url)}" target="_blank" rel="noopener" class="btn-primary" style="text-decoration:none">Voir sur Vinted ↗</a>
-          <button class="btn-ghost" id="vintedCheckBtn${a.id}" onclick="checkVintedAlertAvailability(${a.id})">🔎 Vérifier</button>
+          <button class="btn-ghost" id="vintedCheckBtn${a.id}" onclick="checkVintedAlertAvailability(${a.id})">Vérifier</button>
           <span id="vintedCheckStatus${a.id}" style="font-size:11px"></span>
           ${actionBtn}
         </div>
@@ -553,8 +553,8 @@ async function checkVintedAlertAvailability(id) {
     if (!res.success) { if (status) { status.style.color = 'var(--fire2)'; status.textContent = '⚠ ' + (res.error || 'Erreur'); } return null; }
     const labels = {
       available: ['Toujours disponible', 'var(--green)'],
-      sold: ['❌ Vendue', 'var(--fire2)'],
-      removed: ['❌ Supprimée', 'var(--fire2)'],
+      sold: ['Vendue', 'var(--fire2)'],
+      removed: ['Supprimée', 'var(--fire2)'],
     };
     const [text, color] = labels[res.status] || ['⚠ Statut inconnu', 'var(--t3)'];
     if (status) { status.style.color = color; status.textContent = text; }

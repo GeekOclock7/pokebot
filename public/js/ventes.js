@@ -95,10 +95,10 @@ function renderVentesRemindersList() {
       ${r.image ? `<img src="${escHtml(r.image)}" style="width:36px;height:48px;object-fit:cover;border-radius:3px;flex-shrink:0">` : ''}
       <div style="flex:1;min-width:0">
         <a href="${escHtml(r.item_url)}" target="_blank" rel="noopener" style="color:var(--t1);text-decoration:none;font-size:12px;font-weight:600">${escHtml(r.title || r.item_url)}</a>
-        <div class="vinted-watch-meta">Tous les ${r.interval_days} jour${r.interval_days > 1 ? 's' : ''} · <span style="color:${info.due ? 'var(--fire2)' : 'var(--t3)'}">${info.due ? '🔔 ' : '⏱ '}${info.label}</span>${r.channel_id ? ' · Discord actif' : ''}${!r.enabled ? ' · en pause' : ''}</div>
+        <div class="vinted-watch-meta">Tous les ${r.interval_days} jour${r.interval_days > 1 ? 's' : ''} · <span style="color:${info.due ? 'var(--fire2)' : 'var(--t3)'}">${info.label}</span>${r.channel_id ? ' · Discord actif' : ''}${!r.enabled ? ' · en pause' : ''}</div>
       </div>
       <button class="btn-ghost" onclick="extractFromReminder(${jsArg(r.item_url)})" title="Extraire les infos de cette annonce">Extraire</button>
-      <button class="btn-ghost" onclick="markVentesReminderDone(${r.id})">✅ Fait</button>
+      <button class="btn-ghost" onclick="markVentesReminderDone(${r.id})">Fait</button>
       <button class="btn-ghost" onclick="deleteVentesReminder(${r.id})" title="Supprimer">✕</button>
     </div>`;
   }).join('');

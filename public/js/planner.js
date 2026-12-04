@@ -26,7 +26,7 @@ function renderTasks() {
 
   const formHtml = renderTaskForm();
   const listHtml = _tasksData.length === 0
-    ? `<div class="no-tasks"><div class="no-tasks-icon">⏱</div>Aucune tâche planifiée.<br>Crée ta première tâche ci-dessous.</div>`
+    ? `<div class="no-tasks">Aucune tâche planifiée.<br>Crée ta première tâche ci-dessous.</div>`
     : `<div class="tasks-grid">${_tasksData.map(renderTaskCard).join('')}</div>`;
 
   el.innerHTML = listHtml + formHtml;

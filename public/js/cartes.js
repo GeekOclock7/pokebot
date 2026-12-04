@@ -937,11 +937,11 @@ function renderTrackingCard(item, stats) {
   const enabled = item.enabled !== false;
   const editing = _trackingEditingId === item.id;
   const filterBits = [
-    item.cardLang ? `🗣️ ${escHtml(item.cardLang)}` : null,
+    item.cardLang ? `Langue ${escHtml(item.cardLang)}` : null,
     item.gradedOnly ? 'Gradées uniquement' : (item.graded ? 'Gradées incl.' : null),
     item.condition ? `État:${escHtml(item.condition)}` : null,
     (item.priceMin != null || item.priceMax != null)
-      ? `🔔 ${item.priceMin != null ? 'sous ' + item.priceMin + '€' : ''}${item.priceMin != null && item.priceMax != null ? ' · ' : ''}${item.priceMax != null ? 'au-dessus de ' + item.priceMax + '€' : ''}`
+      ? `Alerte ${item.priceMin != null ? 'sous ' + item.priceMin + '€' : ''}${item.priceMin != null && item.priceMax != null ? ' · ' : ''}${item.priceMax != null ? 'au-dessus de ' + item.priceMax + '€' : ''}`
       : null,
   ].filter(Boolean).join(' · ');
   return `<div class="tracking-card" id="trc-${item.id}" style="${enabled ? '' : 'opacity:.5'}">
@@ -995,7 +995,7 @@ function renderTrackingThresholdBadge(item, stats) {
   const label = below ? 'Sous le seuil' : 'Au-dessus du seuil';
   const color = below ? 'var(--green)' : 'var(--fire2)';
   return `<div class="tracking-threshold-badge" style="color:${color};border-color:${color}">
-    🔔 ${label} — ${fmtEur(avg, cur)} (limite ${fmtEur(threshold, cur)})
+    Alerte : ${label} — ${fmtEur(avg, cur)} (limite ${fmtEur(threshold, cur)})
   </div>`;
 }
 
