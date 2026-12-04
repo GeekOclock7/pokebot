@@ -1,0 +1,25 @@
+[Unit]
+Description=PokéBot (site + bot Discord)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=__APP_USER__
+WorkingDirectory=__APP_DIR__
+ExecStart=/usr/bin/node server.js
+# Redémarrage depuis le site = code 75 → relancé ; arrêt depuis le site = code 0 → reste arrêté.
+# Plantage, blocage détecté (code 1) ou mémoire dépassée → relancé aussi.
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+# Le Pi 3 n'a que 1 Go de RAM : on borne le site (Node + Chromium) pour qu'en cas
+# d'emballement ce soit lui qui redémarre, au lieu de figer tout le Raspberry Pi
+Environment=NODE_OPTIONS=--max-old-space-size=384
+MemoryHigh=550M
+MemoryMax=700M
+# …y compris la mémoire d'échange (sur la carte SD) : sans cette limite, le site
+# débordait dedans et le Pi entier devenait trop lent pour répondre (12 oct. 2026)
+MemorySwapMax=150M
+
+[Install]
+WantedBy=multi-user.target

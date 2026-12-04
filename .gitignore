@@ -1,0 +1,32 @@
+# Dépendances (réinstallées avec npm install)
+node_modules/
+
+# Secrets : jamais sur GitHub
+.env
+.env.*
+!.env.example
+ebay-cookies.json
+.puppeteer-profile/
+
+# Bases de données et données perso
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+bdd/
+tasks.json
+tracking.json
+tracking-restauration.json
+config.json
+ebay-cache.json
+ebay-quota.json
+
+# Sauvegardes et journaux
+backup/
+*.log
+*.tar.gz
+*.zip
+
+# Divers
+.DS_Store
+Thumbs.db

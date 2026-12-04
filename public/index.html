@@ -1,0 +1,243 @@
+﻿<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>PokéBot</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%9A%A1%3C/text%3E%3C/svg%3E">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css?v=1">
+<link rel="stylesheet" href="mobile.css?v=1">
+</head>
+<body data-sec="prix">
+<div class="bg-layer"></div>
+
+<header>
+  <div class="logo-wrap">
+    <div class="logo-rune">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" xmlns="http://www.w3.org/2000/svg" style="color:var(--plasma)"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h6.5M15 12h6.5"/><circle cx="12" cy="12" r="3"/></svg>
+    </div>
+    <div class="logo-texts">
+      <div class="logo-name">PokéBot</div>
+    </div>
+  </div>
+  <nav class="sec-nav" id="secNav" aria-label="Sections">
+    <button class="sec-btn" data-sec="prix" onclick="setSection('prix')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span>Prix</span></button>
+    <button class="sec-btn" data-sec="collection" onclick="setSection('collection')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="12" height="16" rx="2"/><path d="M18 7l3 1-3.5 12-3-.8"/></svg><span>Collection</span></button>
+    <button class="sec-btn sec-admin" data-sec="veille" onclick="setSection('veille')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span>Veille</span></button>
+    <button class="sec-btn sec-admin" data-sec="ventes" onclick="setSection('ventes')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg><span>Ventes</span></button>
+  </nav>
+  <div class="header-right">
+    <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Thème"><span id="themeIcon"></span></button>
+    <div class="status-pill"><div class="dot" id="statusDot"></div><span id="statusText">Init...</span></div>
+    <div id="authZone">
+      <button class="auth-btn" id="authBtn" onclick="showAuthModal()">Se connecter</button>
+    </div>
+  </div>
+</header>
+
+<div class="shell">
+  <!-- RECHERCHE (section Prix uniquement) : un seul champ nom + numéro, filtres repliables -->
+  <section class="search-panel" id="searchPanel" aria-label="Recherche de prix">
+    <div class="sp-row">
+      <label class="sp-input">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" id="quickSearch" placeholder="Carte et numéro, ex. Dracaufeu ex 125/197" autocomplete="off" enterkeyhint="search" oninput="onQuickSearchInput()" aria-label="Nom de la carte et numéro">
+      </label>
+      <button type="button" class="sp-filters-btn" id="filtersBtn" onclick="toggleFilters()" aria-expanded="false" aria-controls="filtersPanel">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+        Filtres <span id="filtersCount"></span>
+      </button>
+      <button class="btn-go" id="goBtn" onclick="doSearch()"><span id="goBtnText">Analyser</span></button>
+    </div>
+    <div class="sp-hint">
+      <span>Série : <span id="serieDetected">—</span></span>
+      <span id="autoMatchInfo"></span>
+    </div>
+    <!-- Champs lus par tout le code existant, remplis depuis le champ unique -->
+    <input type="text" id="cardName" hidden oninput="onCardNameInput()">
+    <input type="text" id="cardNumber" hidden oninput="onCardNumberInput()">
+
+    <div class="sp-filters" id="filtersPanel" hidden>
+      <div class="field"><label class="field-label" for="serieSelect">Série</label>
+        <select id="serieSelect" onchange="onSerieSelect()"><option value="">Détection automatique</option></select></div>
+      <div class="field"><label class="field-label" for="condition">État</label><select id="condition"><option value="" selected>Tous</option><option value="1000">Neuve</option><option value="2750">Très bon état</option><option value="3000">Bon état</option><option value="5000">Acceptable</option></select></div>
+      <div class="field"><label class="field-label" for="cardLang">Langue de la carte</label><select id="cardLang"><option value="">Toutes</option><option value="FR" selected>Français</option><option value="EN">Anglais</option><option value="DE">Allemand</option><option value="IT">Italien</option><option value="ES">Espagnol</option><option value="JP">Japonais</option><option value="KO">Coréen</option><option value="PT">Portugais</option></select></div>
+      <div class="field"><label class="field-label" for="variant">Variante</label><select id="variant" title="Reverse, tampon… se vendent à des prix différents : l'estimation et les annonces affichées suivent la variante choisie"><option value="">Toutes</option><option value="Normale">Normale</option><option value="Non holo">Non holo</option><option value="Reverse">Reverse</option><option value="Reverse Poké Ball">Reverse Poké Ball</option><option value="Reverse Master Ball">Reverse Master Ball</option><option value="Holo Cosmos">Holo Cosmos</option><option value="Tampon">Tampon / promo</option><option value="1re édition">1re édition</option></select></div>
+      <div class="field"><label class="field-label" for="sortOrder">Tri des annonces</label><select id="sortOrder"><option value="price_asc" selected>Prix croissant</option><option value="price_desc">Prix décroissant</option><option value="date_desc">Plus récent</option><option value="date_asc">Plus ancien</option></select></div>
+      <div class="sp-toggles">
+        <label class="toggle-row"><span class="tog"><input type="checkbox" id="graded"><span class="tog-sl"></span></span><span class="toggle-label">Inclure les cartes gradées</span></label>
+        <label class="toggle-row"><span class="tog"><input type="checkbox" id="gradedOnly"><span class="tog-sl"></span></span><span class="toggle-label">Gradées uniquement</span></label>
+      </div>
+      <!-- Fixés depuis le 19 oct. 2026 (demande du user) : toujours 200 résultats (plus de ventes = estimation plus fiable),
+           France uniquement, résumé enregistré dans l'onglet Base de données à chaque Analyse -->
+      <input type="hidden" id="maxResults" value="200"><input type="hidden" id="country" value="FR"><input type="checkbox" id="autoSave" checked hidden>
+    </div>
+  </section>
+
+  <!-- CONTENU PRINCIPAL -->
+  <div class="content" id="contentArea">
+    <div class="idle">
+      <div class="idle-headline">
+        <div class="idle-title">Aucune analyse pour l'instant</div>
+        <div class="idle-sub">Saisis le nom d'une carte à gauche, puis lance l'analyse<br>pour voir ses prix de vente récents sur eBay.</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- RÉGLAGES DISCORD (menu du compte, admin) -->
+<div class="auth-overlay" id="discordOverlay" onclick="if(event.target===this)closeDiscordSettings()">
+  <div class="auth-modal discord-modal">
+    <button class="auth-close" onclick="closeDiscordSettings()" aria-label="Fermer">✕</button>
+    <div class="auth-modal-title">Réglages Discord</div>
+    <p class="discord-modal-sub">Salon où envoyer les résultats d'analyse avec le bouton « Envoyer sur Discord ».</p>
+    <div class="sb-block" id="discordBlock">
+      <div class="sb-head">
+        <div class="sb-head-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+        <div class="sb-head-label">Salon Discord</div>
+        
+      </div>
+      <div class="sb-body">
+        <div id="chWrap">
+          <label class="field-label">Salon</label>
+          <input type="text" id="chSearch" placeholder="Rechercher…" oninput="filterCh()" onfocus="openCh()">
+          <div class="ch-list" id="chList"></div>
+          <div id="chSel"></div>
+          <button class="btn-test" onclick="testCh()">Tester le salon</button>
+        </div>
+        <div class="toggle-row" style="margin-top:10px">
+          <span class="toggle-label">Envoyer après analyse</span>
+          <label class="tog"><input type="checkbox" id="autoSendDiscord"><span class="tog-sl"></span></label>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<script src="js/common.js?v=35"></script>
+<script src="js/history.js?v=4"></script>
+<script src="js/bdd.js?v=4"></script>
+<script src="js/search.js?v=29"></script>
+<script src="js/planner.js?v=7"></script>
+<script src="js/cartes.js?v=49"></script>
+<script src="js/goals.js?v=27"></script>
+<script src="js/vinted.js?v=31"></script>
+<script src="js/radar.js?v=3"></script>
+<script src="js/ventes.js?v=5"></script>
+<script src="js/auth.js?v=9"></script>
+<script src="js/detected.js?v=3"></script>
+<script src="js/cotes.js?v=4"></script>
+<script src="js/tableau.js?v=3"></script>
+<script src="js/sante.js?v=2"></script>
+<script src="js/nav.js?v=3"></script>
+<script>
+/* ── INLINE INIT (runs after all scripts loaded) ── */
+
+// Restore form fields from localStorage
+const savedCard = localStorage.getItem('pb-last-card');
+if (savedCard) document.getElementById('cardName').value = savedCard;
+const savedNumber = localStorage.getItem('pb-card-number');
+if (savedNumber) { document.getElementById('cardNumber').value = savedNumber; onCardNumberInput(); }
+
+// Persist search settings
+['maxResults','condition','country','cardLang','sortOrder'].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const saved = localStorage.getItem('pb-setting-' + id);
+  if (saved) el.value = saved;
+  el.addEventListener('change', () => localStorage.setItem('pb-setting-' + id, el.value));
+});
+
+document.getElementById('cardName').addEventListener('input', function() {
+  localStorage.setItem('pb-last-card', this.value);
+});
+
+// Bootstrap
+populateSerieSelect();
+showIdleWithTabs();
+checkStatus(); setInterval(checkStatus, 60000); loadCh();
+initMobileSidebarState();
+</script>
+
+<!-- GUEST LIMIT POPUP -->
+<div class="auth-overlay" id="guestLimitOverlay" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="auth-modal" style="text-align:center;padding:32px 28px">
+    <div class="auth-modal-title" style="margin-bottom:8px">Limite atteinte</div>
+    <div style="font-size:12px;color:var(--t2);margin-bottom:24px;line-height:1.6">Tu as utilisé tes 5 recherches gratuites.<br>Crée un compte pour continuer sans limite.</div>
+    <button class="auth-submit" onclick="document.getElementById('guestLimitOverlay').classList.remove('open');clearAuthForms();switchAuthTab('register');document.getElementById('authOverlay').classList.add('open')" style="margin-bottom:10px">Créer un compte</button>
+    <button class="auth-submit" onclick="document.getElementById('guestLimitOverlay').classList.remove('open');clearAuthForms();switchAuthTab('login');document.getElementById('authOverlay').classList.add('open')" style="background:transparent;border:1px solid var(--bd2);color:var(--t2)">J'ai déjà un compte</button>
+  </div>
+</div>
+
+<!-- AUTH MODAL -->
+<div class="auth-overlay" id="authOverlay">
+  <div class="auth-modal">
+    <button class="auth-close" onclick="hideAuthModal()">✕</button>
+    <div class="auth-modal-title">Compte</div>
+    <div class="auth-tabs">
+      <button class="auth-tab active" id="tabLogin" onclick="switchAuthTab('login')">Se connecter</button>
+      <button class="auth-tab" id="tabRegister" onclick="switchAuthTab('register')">Créer un compte</button>
+    </div>
+    <div id="authFormLogin">
+      <div class="auth-field"><label>Pseudo</label><input type="text" id="loginUsername" placeholder="Votre pseudo"></div>
+      <div class="auth-field"><label>Mot de passe</label><input type="password" id="loginPassword" placeholder="••••••" onkeydown="if(event.key==='Enter')doLogin()"></div>
+      <button class="auth-submit" onclick="doLogin()">Se connecter</button>
+    </div>
+    <div id="authFormRegister" style="display:none">
+      <div class="auth-field"><label>Pseudo</label><input type="text" id="regUsername" placeholder="3 caractères min."></div>
+      <div class="auth-field"><label>Mot de passe</label><input type="password" id="regPassword" placeholder="6 caractères min." onkeydown="if(event.key==='Enter')doRegister()"></div>
+      <button class="auth-submit" onclick="doRegister()">Créer le compte</button>
+    </div>
+    <div class="auth-error" id="authError"></div>
+  </div>
+</div>
+
+<div class="cartes-overlay" id="cartesOverlay" onclick="closeCartesDrawer()"></div>
+<div class="cartes-drawer" id="cartesDrawer">
+  <div class="cartes-resize-handle" id="cartesResizeHandle"></div>
+  <div class="cartes-drawer-head">
+    <span class="cartes-drawer-title">Cartes</span>
+    <button class="cartes-drawer-close" onclick="closeCartesDrawer()">✕</button>
+  </div>
+  <div class="cartes-drawer-sticky" id="cartesSticky">
+    <div id="cbNavBar"></div>
+    <div id="cb-tracking-bar" style="display:none">
+      <div class="cbtr-row">
+        <button class="cb-back-btn" onclick="cbSelectAllSet()">Tout le set</button>
+        <select id="cbtr-filter" aria-label="Filtre de « Tout le set »">
+          <option value="all">Toutes les cartes</option>
+          <option value="special">ex, V, GX… seulement</option>
+          <option value="secret">Hors série (numéro au-delà du total)</option>
+        </select>
+        <button class="cb-back-btn" onclick="cbClearPick()">Vider</button>
+      </div>
+      <div class="cbtr-row">
+        <select id="cbtr-variant" aria-label="Variante" title="Variante suivie pour toutes les cartes choisies (Reverse, non holo…)">
+          <option value="Normale">Normale</option><option value="Non holo">Non holo</option><option value="Reverse">Reverse</option>
+          <option value="Reverse Poké Ball">Reverse Poké Ball</option><option value="Reverse Master Ball">Reverse Master Ball</option>
+          <option value="Holo Cosmos">Holo Cosmos</option><option value="Tampon">Tampon / promo</option><option value="1re édition">1re édition</option>
+        </select>
+        <select id="cbtr-freq" aria-label="Fréquence" onchange="cbUpdateTrackingPickBar()">
+          <option value="daily">Quotidien</option>
+          <option value="weekly">Hebdomadaire</option>
+        </select>
+        <span id="cbtr-count" class="cbtr-count">0 carte sélectionnée</span>
+        <button class="cb-use-btn" id="cbtr-add-btn" onclick="addTrackingBatch()" disabled>Ajouter au suivi</button>
+      </div>
+      <div class="cbtr-hint" id="cbtr-hint"></div>
+    </div>
+    <div id="cb-action-bar" style="display:none"></div>
+  </div>
+  <div class="cartes-drawer-body">
+    <div id="cartesBrowserContent"><div class="no-res">Chargement…</div></div>
+  </div>
+</div>
+</body>
+</html>

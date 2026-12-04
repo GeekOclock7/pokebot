@@ -1,0 +1,15 @@
+[Unit]
+Description=PokéBot - tunnel Cloudflare (lien public trycloudflare.com)
+After=network-online.target pokebot.service
+Wants=network-online.target
+
+[Service]
+User=__APP_USER__
+WorkingDirectory=__APP_DIR__
+ExecStartPre=/bin/rm -f __APP_DIR__/tunnel.log
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --url http://localhost:3333 --logfile __APP_DIR__/tunnel.log
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
