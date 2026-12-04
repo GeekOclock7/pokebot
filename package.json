@@ -1,6 +1,7 @@
 {
   "name": "pokemon-bot",
   "version": "1.0.0",
+  "private": true,
   "description": "Estimation de prix et veille de marché (eBay, Vinted) pour les cartes Pokémon françaises, auto-hébergée sur Raspberry Pi, avec bot Discord",
   "keywords": [
     "pokemon",
@@ -17,7 +18,7 @@
     "type": "git",
     "url": "git+https://github.com/GeekOclock7/pokebot.git"
   },
-  "license": "MIT",
+  "license": "UNLICENSED",
   "engines": {
     "node": ">=22"
   },

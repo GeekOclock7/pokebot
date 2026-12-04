@@ -30,3 +30,6 @@ backup/
 # Divers
 .DS_Store
 Thumbs.db
+
+# Script de nettoyage local (reste sur le PC)
+cleanup.js

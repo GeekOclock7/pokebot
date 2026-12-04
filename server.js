@@ -145,11 +145,11 @@ if (!process.env.DISCORD_TOKEN && !process.env.EBAY_CLIENT_ID) {
 }
 const _isProd = process.env.NODE_ENV === 'production';
 if (!process.env.SESSION_SECRET) {
-  console.error('🚨 SESSION_SECRET non défini' + (_isProd ? ' — démarrage bloqué en production. Définis SESSION_SECRET dans .env' : ' (dev: fallback utilisé, à définir avant la prod)'));
+  console.error('🚨 SESSION_SECRET non défini' + (_isProd ? ' — démarrage bloqué en production. Définis SESSION_SECRET dans .env' : ' (dev : secret aléatoire, les sessions ne survivent pas à un redémarrage)'));
   if (_isProd) process.exit(1);
 }
 if (!process.env.ADMIN_PASSWORD) {
-  console.error('🚨 ADMIN_PASSWORD non défini' + (_isProd ? ' — démarrage bloqué en production. Définis ADMIN_PASSWORD dans .env' : ' (dev: mot de passe par défaut "admin123", à changer avant la prod)'));
+  console.error('🚨 ADMIN_PASSWORD non défini' + (_isProd ? ' — démarrage bloqué en production. Définis ADMIN_PASSWORD dans .env' : ' (dev : mot de passe aléatoire affiché à la création du compte admin)'));
   if (_isProd) process.exit(1);
 }
 
@@ -325,7 +325,8 @@ app.use('/api', (req, res, next) => {
 
 app.use(session({
   store: new SqliteStore({ db: 'sessions.db', dir: __dirname }),
-  secret: process.env.SESSION_SECRET || 'pokebot-secret-key-change-me',
+  // Pas de secret écrit en dur : sans SESSION_SECRET (dev uniquement, la prod refuse de démarrer), secret aléatoire
+  secret: process.env.SESSION_SECRET || require('crypto').randomBytes(32).toString('hex'),
   resave: false,
   saveUninitialized: false,
   cookie: { maxAge: 30 * 24 * 60 * 60 * 1000, httpOnly: true, sameSite: 'lax', secure: 'auto' },
@@ -561,12 +562,13 @@ setInterval(() => db.run('DELETE FROM account_tokens WHERE expires_at < ?', [Dat
 
 // Créer le compte admin au démarrage si inexistant
 const ADMIN_USER = process.env.ADMIN_USERNAME || 'admin';
-const ADMIN_PASS = process.env.ADMIN_PASSWORD || 'admin123';
+// Pas de mot de passe par défaut : sans ADMIN_PASSWORD (dev uniquement), mot de passe aléatoire affiché une fois
+const ADMIN_PASS = process.env.ADMIN_PASSWORD || require('crypto').randomBytes(9).toString('base64url');
 db.get('SELECT id FROM users WHERE role = ?', ['admin'], async (err, row) => {
   if (!row) {
     const hash = await bcrypt.hash(ADMIN_PASS, 10);
     db.run('INSERT OR IGNORE INTO users (username, password_hash, role) VALUES (?, ?, ?)', [ADMIN_USER, hash, 'admin']);
-    console.log(`✅ Compte admin créé — login: ${ADMIN_USER}`);
+    console.log(`✅ Compte admin créé — login: ${ADMIN_USER}` + (process.env.ADMIN_PASSWORD ? '' : ` · mot de passe (dev) : ${ADMIN_PASS}`));
   }
 });
 
