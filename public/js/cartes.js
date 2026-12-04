@@ -913,6 +913,22 @@ function trVariantLine(cote, own = 'Normale') {
   return parts.length ? `<div class="tracking-card-meta tr-variants">${parts.join(' · ')}</div>` : '';
 }
 
+// Cote 90 j d'une carte suivie en cases alignées (étape 3 lisibilité, 4 déc. 2026),
+// au lieu d'une ligne de 9-10 px : mêmes valeurs que renderCoteLine.
+function trCoteStrip(s) {
+  if (!s || !s.count) return `<div class="tr-c90"><div class="tr-c90-lab">Cote 90 j : aucune vente enregistrée</div></div>`;
+  const src = s.sources || {};
+  const extra = [src.vinted ? `${src.vinted} Vinted` : '', src.ebaypi ? `${src.ebaypi} eBay relevée${src.ebaypi > 1 ? 's' : ''} par le Pi` : ''].filter(Boolean).join(', ');
+  const sub = [extra ? `dont ${extra}` : '', s.enough ? '' : 'pas assez de ventes'].filter(Boolean).join(' · ');
+  const trend = t => t == null ? '<span class="c90-nil">—</span>' : `<span style="color:${t > 0 ? 'var(--green)' : t < 0 ? 'var(--red)' : 'var(--t2)'}">${t > 0 ? '+' : ''}${t}%</span>`;
+  const cell = (k, v) => `<div class="tr-c90-c"><span>${k}</span>${v}</div>`;
+  return `<div class="tr-c90">
+    <div class="tr-c90-lab">Cote 90 j<small>Near Mint / Mint / Excellent${sub ? ' · ' + sub : ''}</small></div>
+    ${cell('Min', fmtEur(s.min))}${cell('Méd.', `<b>${fmtEur(s.median)}</b>`)}${cell('Max', fmtEur(s.max))}
+    ${cell('Ventes', s.count)}${cell('7 j', trend(s.trend7))}${cell('30 j', trend(s.trend30))}
+  </div>`;
+}
+
 function renderTrackingCard(item, stats) {
   const freq = item.freq === 'weekly' ? (item.autoTime ? 'Hebdo' : ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'][item.weekday ?? 1]) : 'Quotidien';
   const time = item.autoTime ? 'heure auto' : `à ${String(item.hour).padStart(2, '0')}h${String(item.minute ?? 0).padStart(2, '0')}`;
@@ -935,7 +951,6 @@ function renderTrackingCard(item, stats) {
     <div class="tracking-card-info">
       <div class="tracking-card-name">${escHtml(item.cardName)}${item.cardNumber ? ' <span style="color:var(--t3);font-weight:400">· ' + escHtml(item.cardNumber) + '</span>' : ''}${item.variant && item.variant !== 'Normale' ? ' <span class="tr-variant-badge" style="font-size:11px;font-weight:500;color:var(--ice2);border:1px solid currentColor;border-radius:3px;padding:0 5px;margin-left:4px">' + escHtml(item.variant) + '</span>' : ''}${!enabled ? ' <span style="font-size:11px;color:var(--t3);letter-spacing:1px">En pause</span>' : ''}</div>
       <div class="tracking-card-meta">${escHtml(item.country)} · ${freq}, ${time} · Dernier relevé : ${lastRun}${filterBits ? ' · ' + filterBits : ''}</div>
-      ${item.cote ? `<div class="tracking-card-meta">${renderCoteLine(item.cote)}</div>` : ''}
       ${item.variantMissing ? `<div class="tracking-card-meta" style="color:var(--fire2)">Cette carte n'existe pas en ${escHtml(item.variant)} d'après TCGdex (existe en : ${escHtml(item.variantMissing.join(', '))}) : change la variante avec ✎</div>` : ''}
       ${trVariantLine(item.cote, item.variant || 'Normale')}
     </div>
@@ -959,6 +974,7 @@ function renderTrackingCard(item, stats) {
       <button class="acc-btn danger" id="trdel-${item.id}" onclick="deleteTracking(${item.id},this)" title="Supprimer">✕</button>
     </div>
     </div>
+    ${item.cote ? trCoteStrip(item.cote) : ''}
     ${renderTrackingThresholdBadge(item, stats)}
     ${editing ? renderTrackingEditForm(item) : ''}
   </div>`;

@@ -53,7 +53,7 @@ function renderBDD() {
   if (!el) return;
 
   const saveBtn = window._lastResults?.ebay?.results?.length
-    ? `<button class="btn-test" onclick="saveCurrentToBDD()" style="margin-left:auto">💾 Sauvegarder</button>`
+    ? `<button class="btn-test" onclick="saveCurrentToBDD()" style="margin-left:auto">Sauvegarder l'analyse</button>`
     : '';
 
   if (!bddData.length) {
@@ -89,14 +89,13 @@ function renderBDD() {
         <span style="font-size:12px;color:var(--t3);background:var(--bg2);border:1px solid var(--bd);border-radius:10px;padding:2px 7px">${row.count || 0} ventes</span>
       </td>
       <td style="padding:8px 10px;white-space:nowrap">
-        <div style="font-size:12px;color:var(--t2)">${bddRelDate(row.created_at)}</div>
-        <div style="font-size:11px;color:var(--t3)">${row.created_at?.substring(0, 10) || ''}</div>
+        <div style="font-size:13px;color:var(--t2)">${bddRelDate(row.created_at)}${row.created_at ? ` <span style="color:var(--t3)">· ${row.created_at.substring(0, 10).split('-').reverse().join('/')}</span>` : ''}</div>
       </td>
       <td style="padding:8px 10px">
         <div style="display:flex;gap:4px;justify-content:flex-end">
-          <button onclick="showBDDChart(${jsArg(row.card_name)})" title="Historique prix" style="background:transparent;border:1px solid var(--bd);color:var(--ice2);padding:4px 8px;border-radius:3px;cursor:pointer;font-size:12px">📈</button>
-          <button onclick="editBDDRow(${row.id})" title="Modifier" style="background:transparent;border:1px solid var(--bd);color:var(--t2);padding:4px 8px;border-radius:3px;cursor:pointer;font-size:12px">✏</button>
-          <button onclick="deleteBDDRow(${row.id})" title="Supprimer" style="background:transparent;border:1px solid rgba(248,113,113,0.2);color:var(--red);padding:4px 8px;border-radius:3px;cursor:pointer;font-size:12px">✕</button>
+          <button onclick="showBDDChart(${jsArg(row.card_name)})" title="Historique prix" class="btn-ghost bdd-act">Courbe</button>
+          <button onclick="editBDDRow(${row.id})" title="Modifier" class="btn-ghost bdd-act">Modifier</button>
+          <button onclick="deleteBDDRow(${row.id})" title="Supprimer" aria-label="Supprimer" class="btn-ghost bdd-act bdd-del">✕</button>
         </div>
       </td>
     </tr>`;
