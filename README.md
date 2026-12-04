@@ -8,7 +8,7 @@
 ![Puppeteer](https://img.shields.io/badge/Puppeteer-25-40B5A4?logo=puppeteer&logoColor=white)
 ![discord.js](https://img.shields.io/badge/discord.js-14-5865F2?logo=discord&logoColor=white)
 ![Raspberry Pi](https://img.shields.io/badge/Raspberry%20Pi-3-A22846?logo=raspberrypi&logoColor=white)
-![Licence MIT](https://img.shields.io/badge/licence-MIT-blue)
+![Tous droits réservés](https://img.shields.io/badge/licence-tous%20droits%20r%C3%A9serv%C3%A9s-lightgrey)
 
 > *TL;DR (EN): a self-hosted Node.js app that builds its own sales history from eBay and Vinted, computes a robust market price for every French Pokémon card (~20 000 cards), tracks ~100 000 listings in the background on a 1 GB Raspberry Pi, and pushes deals and restock alerts to Discord.*
 
@@ -134,4 +134,6 @@ Le dossier [`deploy/`](deploy) contient l'installation complète en service syst
 
 ## Licence
 
-[MIT](LICENSE). Pokémon et les noms de cartes sont des marques de leurs propriétaires respectifs ; ce projet n'est ni affilié ni approuvé par The Pokémon Company, Nintendo, eBay ou Vinted.
+© 2026 GeekOclock, tous droits réservés. Le code est publié pour consultation uniquement : aucune licence n'est accordée, toute copie, modification, redistribution ou utilisation, même partielle, est interdite sans autorisation écrite.
+
+Pokémon et les noms de cartes sont des marques de leurs propriétaires respectifs ; ce projet n'est ni affilié ni approuvé par The Pokémon Company, Nintendo, eBay ou Vinted.
