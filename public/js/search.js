@@ -330,9 +330,10 @@ function recomputeStats() {
   const mid = Math.floor(sorted.length / 2);
   const median = sorted.length ? (sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2).toFixed(2) : null;
 
-  if (avg) document.querySelector('.avg-val').textContent = fmtEur(avg, cur);
-  if (median) document.querySelector('.median-val').textContent = fmtEur(median, cur);
-  const countEl = document.querySelector('.avg-count-text');
+  const avgEl = document.getElementById('anAvg'), medEl = document.getElementById('anMedian');
+  if (avg && avgEl) avgEl.textContent = fmtEur(avg, cur);
+  if (median && medEl) medEl.textContent = fmtEur(median, cur);
+  const countEl = document.getElementById('anCount');
   if (countEl) countEl.textContent = activePrices.length + ' annonces analysées';
 
   items.forEach((_, i) => {
@@ -405,19 +406,19 @@ function renderResults(data) {
         <div class="result-ts">${new Date(data.timestamp).toLocaleString('fr-FR')}</div>
       </div>
       ${data.variantWarning ? `<div style="margin:0 0 14px;padding:10px 14px;border:1px solid var(--bd3);border-radius:10px;color:var(--fire2);font-size:13px">⚠ ${escHtml(data.variantWarning)}</div>` : ''}
-      ${avg ? `<div class="avg-hero">
+      ${avg || data.cote ? `<div class="an-hero">
         ${renderEstimateHero(data.cote, data.searchParams?.variant)}
-        <div class="avg-hero-main">
-          <div class="avg-label">${isActive ? 'Moyenne annonces eBay' : 'Moyenne eBay'}</div>
-          <div class="avg-val">${fmtEur(avg, cur)}</div>
-          <div class="avg-count-text">${data.ebay?.method === 'cardmarket' ? top5.length + ' cartes' : top5.length + (isActive ? ' annonces en cours (prix demandés)' : ' annonces analysées')}</div>
+        <div class="an-refs">
+          ${avg ? `<section class="an-ref">
+            <div class="an-ref-title">${data.ebay?.method === 'cardmarket' ? 'Prix CardMarket' : isActive ? 'Annonces eBay en cours' : 'Ventes eBay trouvées'}</div>
+            <div class="an-tiles">
+              <div class="an-tile"><div class="an-k">Moyenne</div><div class="an-v" id="anAvg">${fmtEur(avg, cur)}</div></div>
+              <div class="an-tile"><div class="an-k">Médiane</div><div class="an-v" id="anMedian">${fmtEur(median, cur)}</div></div>
+            </div>
+            <div class="an-note"><span id="anCount">${data.ebay?.method === 'cardmarket' ? top5.length + ' cartes' : top5.length + (isActive ? ' annonces en cours' : ' annonces analysées')}</span>${data.ebay?.method === 'cardmarket' ? ' · ' + sorted.length + ' variantes' : isActive ? ' : prix demandés, pas des ventes' : ''}</div>
+          </section>` : ''}
+          ${data.cote ? renderCardmarketHero(data.cardmarket) : ''}
         </div>
-        <div class="avg-hero-median">
-          <div class="median-label">${isActive ? 'Médiane annonces eBay' : 'Médiane eBay'}</div>
-          <div class="median-val">${fmtEur(median, cur)}</div>
-          <div class="avg-count-text">${data.ebay?.method === 'cardmarket' ? sorted.length + ' variantes' : sorted.length + (isActive ? ' annonces en cours, pas des ventes' : ' ventes totales')}</div>
-        </div>
-        ${data.cote ? renderCardmarketHero(data.cardmarket) : ''}
       </div>` : ''}
       ${data.cote ? renderCoteBlock(data.cote, data.cardName, data.searchParams?.cardNumber || '') : ''}
       ${data.cote ? coteChartHtml(data.cardName, data.searchParams?.cardNumber || '', data.searchParams?.variant || 'raw') : ''}
@@ -482,29 +483,38 @@ function renderEstimateHero(cote, variant = '') {
   const seg = variant && variant !== 'Normale' ? cote?.graded?.[variant] : cote?.raw;
   const r = seg?.estimate;
   const label = variant && variant !== 'Normale' ? ` ${escHtml(variant)}` : '';
-  if (!r || !r.count) return label ? `<div class="avg-hero-median" style="padding-left:0"><div class="median-label" style="color:var(--green)">Estimation${label}</div><div class="avg-count-text" style="margin-top:10px">Pas encore de vente enregistrée pour cette variante</div></div>` : '';
-  const eur = v => fmtEur(v);
-  return `<div class="avg-hero-median hero-estimate" style="padding-left:0">
-    <div class="median-label" style="color:var(--green)">Estimation${label} · ventes réelles ${r.days} j</div>
-    <div class="median-val" style="color:var(--green)">${eur(r.median)}</div>
-    <div class="avg-count-text">${r.count} vente${r.count > 1 ? 's' : ''} · de ${eur(r.min)} à ${eur(r.max)}${r.removed ? ` · ${r.removed} prix aberrant${r.removed > 1 ? 's' : ''} écarté${r.removed > 1 ? 's' : ''}` : ''}</div>
-    <div class="avg-count-text">${confidenceText(r)}</div>
-    <div class="avg-count-text" title="Prix fixés par les vendeurs, frais de protection acheteur eBay retirés pour comparer avec Vinted">Prix vendeur, hors frais${cote.lang === 'toutes' ? ' · toutes langues (carte jamais sortie en français)' : ' · cartes FR'}</div>
-  </div>`;
+  if (!r || !r.count) return label ? `<section class="an-est"><div class="an-est-label">Estimation${label}</div><div class="an-note">Pas encore de vente enregistrée pour cette variante</div></section>` : '';
+  const tile = (k, v) => `<div class="an-tile"><div class="an-k">${k}</div><div class="an-v">${v}</div></div>`;
+  return `<section class="an-est">
+    <div class="an-est-label">Estimation${label} · ventes réelles ${r.days} j</div>
+    <div class="an-est-val">${fmtEur(r.median)}</div>
+    <div class="an-est-conf">${confidenceText(r)}</div>
+    <div class="an-tiles">
+      ${tile('Ventes', r.count)}
+      ${tile('Plus bas', fmtEur(r.min))}
+      ${tile('Plus haut', fmtEur(r.max))}
+      ${r.removed ? tile('Écartés', `${r.removed} prix aberrant${r.removed > 1 ? 's' : ''}`) : ''}
+    </div>
+    <div class="an-note" title="Prix fixés par les vendeurs, frais de protection acheteur eBay retirés pour comparer avec Vinted">Prix vendeur, hors frais${cote.lang === 'toutes' ? ' · toutes langues (carte jamais sortie en français)' : ' · cartes FR'}</div>
+  </section>`;
 }
 
 function renderCardmarketHero(cm) {
-  const eur = v => fmtEur(v);
   if (!cm || cm.avg7 == null && cm.trend == null) {
-    return '<div class="avg-hero-median" style="border-right:none"><div class="median-label" style="color:var(--ice2)">CardMarket</div><div class="avg-count-text" style="margin-top:10px">Pas de prix CardMarket pour cette carte</div></div>';
+    return '<section class="an-ref"><div class="an-ref-title">CardMarket</div><div class="an-note">Pas de prix CardMarket pour cette carte</div></section>';
   }
   const upd = cm.updated ? new Date(cm.updated).toLocaleDateString('fr-FR') : '';
-  return `<div class="avg-hero-median" style="border-right:none">
-    <div class="median-label" style="color:var(--ice2)">CardMarket · moy. 7 j</div>
-    <div class="median-val" style="color:var(--ice2)">${eur(cm.avg7 ?? cm.trend)}</div>
-    <div class="avg-count-text">Tendance ${eur(cm.trend)} · 30 j ${eur(cm.avg30)} · dès ${eur(cm.low)}</div>
-    <div class="avg-count-text"><a href="${escHtml(cm.url)}" target="_blank" rel="noopener" style="color:inherit">${escHtml(cm.cardName)} · ${escHtml(cm.setName)}</a>${upd ? ' · ' + upd : ''}</div>
-  </div>`;
+  const tile = (k, v) => `<div class="an-tile"><div class="an-k">${k}</div><div class="an-v">${fmtEur(v)}</div></div>`;
+  return `<section class="an-ref">
+    <div class="an-ref-title">CardMarket</div>
+    <div class="an-tiles">
+      ${tile('Moy. 7 j', cm.avg7 ?? cm.trend)}
+      ${tile('Tendance', cm.trend)}
+      ${tile('Moy. 30 j', cm.avg30)}
+      ${tile('Dès', cm.low)}
+    </div>
+    <div class="an-note"><a href="${escHtml(cm.url)}" target="_blank" rel="noopener">${escHtml(cm.cardName)} · ${escHtml(cm.setName)}</a>${upd ? ' · ' + upd : ''}</div>
+  </section>`;
 }
 
 /* ── ANNONCES VINTED SOUS LA MÉDIANE (après une Analyse) ── */

@@ -648,20 +648,37 @@ function renderCoteLine(s, label = 'Cote 90 j') {
 function renderCoteBlock(cote, name = '', number = '') {
   if (!cote) return '';
   const salesBtn = name
-    ? `<button class="btn-ghost" style="font-size:11px;padding:2px 8px;margin-left:6px" data-name="${escHtml(name)}" data-number="${escHtml(number)}" onclick="toggleCoteSales(this)">Voir les ventes</button>`
+    ? `<button class="btn-ghost" style="font-size:12px;padding:3px 10px" data-name="${escHtml(name)}" data-number="${escHtml(number)}" onclick="toggleCoteSales(this)">Voir les ventes</button>`
     : '';
-  return `<div class="cote-block" style="margin:0 0 14px;padding:10px 14px;border:1px solid var(--bd);border-radius:2px;font-size:12px;color:var(--t2);line-height:1.8">
+  return `<div class="cote-block an-c90">
     <div class="cote-lines">${coteLinesHtml(cote, salesBtn)}</div>
-    <div style="font-size:11px;color:var(--t3)">Ventes eBay et Vinted enregistrées par PokéBot · verdict : bonne affaire &lt; 85 % de la médiane, trop cher &gt; 115 %</div>
+    <div class="an-note">Ventes eBay et Vinted enregistrées par PokéBot · verdict : bonne affaire &lt; 85 % de la médiane, trop cher &gt; 115 %</div>
     <div class="cote-sales"></div>
   </div>`;
 }
 
 // Lignes de cote (raw + gradées), séparées pour être recalculées après « Retirer » / « Remettre »
+// (étape 2 lisibilité, 4 déc. 2026) : un tableau état × min / méd. / max / ventes / 7 j / 30 j
+// au lieu d'une longue ligne ; sur téléphone, chaque état devient une petite grille.
 function coteLinesHtml(cote, salesBtn = '') {
   const graded = Object.entries(cote.graded || {}).sort((a, b) => b[1].count - a[1].count);
-  return `<div>${renderCoteLine(cote.raw, 'Cote 90 j (Near Mint / Mint / Excellent)')}${salesBtn}</div>
-    ${graded.map(([seg, s]) => `<div>${renderCoteLine(s, seg === 'Abîmées' ? 'Abîmées (Very Good, Poor, Bon état…)' : escHtml(seg))}</div>`).join('')}`;
+  const trend = t => t == null ? '<span class="c90-nil">—</span>' : `<span style="color:${t > 0 ? 'var(--green)' : t < 0 ? 'var(--red)' : 'var(--t2)'}">${t > 0 ? '+' : ''}${t}%</span>`;
+  const cell = (k, v) => `<div class="c90-c"><span class="c90-k">${k}</span>${v}</div>`;
+  const row = (s, label) => {
+    if (!s || !s.count) return `<div class="c90-row"><div class="c90-lab">${label}</div><div class="c90-none">aucune vente enregistrée</div></div>`;
+    const src = s.sources || {};
+    const extra = [src.vinted ? `${src.vinted} Vinted` : '', src.ebaypi ? `${src.ebaypi} eBay relevée${src.ebaypi > 1 ? 's' : ''} par le Pi` : ''].filter(Boolean).join(', ');
+    const sub = [extra ? `dont ${extra}` : '', s.enough ? '' : 'pas assez de ventes'].filter(Boolean).join(' · ');
+    return `<div class="c90-row"><div class="c90-lab">${label}${sub ? `<small>${sub}</small>` : ''}</div>
+      ${cell('Min', fmtEur(s.min))}${cell('Méd.', `<b>${fmtEur(s.median)}</b>`)}${cell('Max', fmtEur(s.max))}
+      ${cell('Ventes', s.count)}${cell('7 j', trend(s.trend7))}${cell('30 j', trend(s.trend30))}</div>`;
+  };
+  return `<div class="c90-head"><span class="c90-title">Cote 90 j</span>${salesBtn}</div>
+    <div class="c90">
+      <div class="c90-row c90-th"><div>État</div><div>Min</div><div>Méd.</div><div>Max</div><div>Ventes</div><div>7 j</div><div>30 j</div></div>
+      ${row(cote.raw, 'Near Mint / Mint / Excellent')}
+      ${graded.map(([seg, s]) => row(s, seg === 'Abîmées' ? 'Abîmées (Very Good, Poor, Bon état…)' : escHtml(seg))).join('')}
+    </div>`;
 }
 
 const SALE_SOURCE_LABEL = { vinted: 'Vinted', 'ebay-enchere': 'eBay enchère (Pi)', 'ebay-achat': 'eBay achat immédiat (Pi)' };

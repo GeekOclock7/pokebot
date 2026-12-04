@@ -1259,3 +1259,50 @@ details.tracking-add-form[open]>summary::before{content:'−'}
    (« 0 annonce » n'est pas une erreur). */
 html.dark{--t3:#8E8E98}
 .badge.muted{background:var(--shbg);color:var(--t2);border:0}
+
+/* ── Lisibilité, étape 2 : fiche d'analyse (4 déc. 2026) ──
+   Bandeau : l'estimation à gauche (grand prix + cases), les repères (annonces eBay, CardMarket)
+   à droite ; Cote 90 j en tableau. Sur téléphone, tout passe l'un sous l'autre. */
+.an-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0;margin:0 0 14px;background:var(--surface);border:1px solid var(--bd);border-radius:var(--r-card);overflow:hidden}
+.an-hero>.an-refs:first-child{grid-column:1/-1}
+.an-est{padding:20px 24px;border-right:1px solid var(--bd)}
+.an-refs{display:flex;flex-direction:column;min-width:0}
+.an-ref{padding:16px 20px;min-width:0}
+.an-ref+.an-ref{border-top:1px solid var(--bd)}
+.an-est-label{font-size:13px;font-weight:600;color:var(--t1)}
+.an-est-val{font-size:40px;font-weight:700;line-height:1.1;color:var(--t1);margin:6px 0 2px;letter-spacing:-0.02em!important}
+.an-est-conf{font-size:13px;margin-bottom:12px}
+.an-ref-title{font-size:13px;font-weight:600;color:var(--t2);margin-bottom:8px}
+.an-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+.an-tile{background:var(--raise);border-radius:var(--r-ctl);padding:8px 10px;min-width:0}
+.an-k{font-size:12px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.an-v{font-size:16px;font-weight:650;color:var(--t1);white-space:nowrap}
+.an-est .an-tiles{margin-bottom:10px}
+.an-note{font-size:13px;color:var(--t2);margin-top:8px;line-height:1.45}
+.an-note a{color:var(--ice2);text-decoration:none}.an-note a:hover{text-decoration:underline}
+/* Cote 90 j */
+.an-c90{margin:0 0 14px;padding:14px 18px;background:var(--surface);border:1px solid var(--bd);border-radius:var(--r-card);font-size:14px;color:var(--t1)}
+.c90-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.c90-title{font-size:13px;font-weight:600;color:var(--t1)}
+.c90-row{display:grid;grid-template-columns:minmax(170px,2.2fr) repeat(6,minmax(0,1fr));gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--bd)}
+.c90-th{border-top:0;padding:0 0 6px;font-size:12px;color:var(--t2)}
+.c90-row>div:not(.c90-lab):not(.c90-none){text-align:right;white-space:nowrap}
+.c90-th>div:first-child{text-align:left!important}
+.c90-lab{font-weight:500;min-width:0}
+.c90-lab small{display:block;font-size:12px;font-weight:400;color:var(--t2);margin-top:1px}
+.c90-none{grid-column:2/-1;color:var(--t2)}
+.c90-k{display:none}
+.c90-nil{color:var(--t3)}
+.an-c90 .cote-sales{font-size:13px}
+@media (max-width:720px){
+  .an-hero{grid-template-columns:1fr}
+  .an-est{border-right:0;border-bottom:1px solid var(--bd);padding:16px}
+  .an-ref{padding:14px 16px}
+  .an-est-val{font-size:34px}
+  .an-c90{padding:12px 14px}
+  .c90-th{display:none}
+  .c90-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px}
+  .c90-lab,.c90-none{grid-column:1/-1}
+  .c90-row>div:not(.c90-lab):not(.c90-none){text-align:left}
+  .c90-k{display:block;font-size:12px;color:var(--t2)}
+}
