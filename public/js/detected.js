@@ -4,7 +4,7 @@
 const _det = { view: 'sales', page: 0, q: '', source: '', status: '', type: '', sort: 'recent' };
 let _detTimer = null;
 
-function detFmtPrice(p) { return p != null ? Number(p).toFixed(2).replace('.', ',') + ' €' : '—'; }
+function detFmtPrice(p) { return fmtEur(p); }
 function detFmtDate(ms) {
   if (!ms) return '—';
   const d = new Date(ms);

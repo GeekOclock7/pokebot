@@ -71,10 +71,10 @@ function renderRadarTab() {
       <h2 class="goals-title">Radar de restock</h2>
       <button class="btn-ghost" onclick="refreshRadarTab(this)">⟳ Actualiser</button>
     </div>
-    <div style="font-size:11px;color:var(--t3);margin:-6px 0 14px">Surveille une page produit (ETB, display, coffret...) chez un revendeur et te ping sur Discord dès qu'elle repasse en stock. Détection par mots-clés — pas garanti à 100% sur tous les sites.</div>
+    <div style="font-size:12px;color:var(--t3);margin:-6px 0 14px">Surveille une page produit (ETB, display, coffret...) chez un revendeur et te ping sur Discord dès qu'elle repasse en stock. Détection par mots-clés — pas garanti à 100% sur tous les sites.</div>
 
     <div class="vinted-form" style="max-width:640px">
-      <div class="goal-form-field"><label>Chercher un produit <span style="opacity:.4;font-size:9px">(optionnel — sinon colle le lien toi-même plus bas)</span></label></div>
+      <div class="goal-form-field"><label>Chercher un produit <span style="opacity:.4;font-size:11px">(optionnel — sinon colle le lien toi-même plus bas)</span></label></div>
       <div class="vinted-form-row" style="grid-template-columns:1fr 160px auto">
         <input type="text" id="rdSearchQ" placeholder="Ex: ETB Méga-Évolution" onkeydown="if(event.key==='Enter')searchRadarProducts()">
         <select id="rdSearchSite"></select>
@@ -88,8 +88,8 @@ function renderRadarTab() {
       <div class="goal-form-field"><label>Nom</label><input type="text" id="rdLabel" placeholder="Ex: ETB Méga-Évolution"></div>
       <div class="goal-form-field" style="margin-top:12px"><label>Lien du produit</label><input type="text" id="rdUrl" placeholder="https://www.amazon.fr/dp/..."></div>
       <div class="vinted-form-row" style="margin-top:12px">
-        <div class="goal-form-field" style="margin:0"><label>Fréquence (sec) <span style="opacity:.4;font-size:9px">(mini 60)</span></label><input type="number" id="rdInterval" value="180" min="60" step="10"></div>
-        <div class="goal-form-field" style="margin:0"><label>Salon Discord <span style="opacity:.4;font-size:9px">(opt.)</span></label><select id="rdChannel"><option value="">— Aucun —</option></select></div>
+        <div class="goal-form-field" style="margin:0"><label>Fréquence (sec) <span style="opacity:.4;font-size:11px">(mini 60)</span></label><input type="number" id="rdInterval" value="180" min="60" step="10"></div>
+        <div class="goal-form-field" style="margin:0"><label>Salon Discord <span style="opacity:.4;font-size:11px">(opt.)</span></label><select id="rdChannel"><option value="">— Aucun —</option></select></div>
       </div>
       <button class="btn-primary" style="margin-top:14px" onclick="createRadarWatch()">+ Ajouter au radar</button>
       <div class="auth-error" id="rdError" style="margin-top:8px"></div>
@@ -163,7 +163,7 @@ function renderRadarWatchEdit(w) {
       <div class="goal-form-field"><label>Salon Discord</label><select id="rdEditChannel${w.id}"><option value="">— Aucun —</option></select></div>
       <div class="tracking-card-edit-actions">
         <button class="btn-ghost" onclick="toggleRadarEdit(${w.id})">Annuler</button>
-        <button class="btn-test" style="font-size:9px;padding:8px 16px;letter-spacing:1px" onclick="saveRadarWatchEdit(${w.id})">Enregistrer</button>
+        <button class="btn-test" style="font-size:11px;padding:8px 16px;letter-spacing:1px" onclick="saveRadarWatchEdit(${w.id})">Enregistrer</button>
       </div>
       <div class="auth-error" id="rdEditError${w.id}" style="flex-basis:100%"></div>
     </div>`;

@@ -76,7 +76,7 @@ function renderTaskForm() {
 
   const cardsHtml = cards.length
     ? cards.map((c, i) => `<div class="task-card-item"><span>${escHtml(c)}</span><button class="task-card-del" onclick="removeTaskCard(${i})">✕</button></div>`).join('')
-    : `<div style="font-size:11px;color:var(--t3);text-align:center;padding:8px">Aucune carte ajoutée</div>`;
+    : `<div style="font-size:12px;color:var(--t3);text-align:center;padding:8px">Aucune carte ajoutée</div>`;
 
   return `
   <div class="task-form" id="taskForm">
@@ -235,7 +235,7 @@ function refreshTaskCardsList() {
   if (!el) return;
   el.innerHTML = cards.length
     ? cards.map((c, i) => `<div class="task-card-item"><span>${escHtml(c)}</span><button class="task-card-del" onclick="removeTaskCard(${i})">✕</button></div>`).join('')
-    : `<div style="font-size:11px;color:var(--t3);text-align:center;padding:8px">Aucune carte ajoutée</div>`;
+    : `<div style="font-size:12px;color:var(--t3);text-align:center;padding:8px">Aucune carte ajoutée</div>`;
 }
 
 function getTaskFormData() {
@@ -349,7 +349,7 @@ async function showTaskResults(id) {
     el.innerHTML = `
       <div style="margin-bottom:14px;display:flex;align-items:center;gap:10px">
         <button class="btn-test btn-inline" onclick="renderTasks()">← Retour</button>
-        <span style="font-family:var(--fm);font-size:10px;color:var(--t2);letter-spacing:1px">RÉSULTATS · ${escHtml(task?.label || id)}</span>
+        <span style="font-family:var(--fm);font-size:11px;color:var(--t2);letter-spacing:1px">RÉSULTATS · ${escHtml(task?.label || id)}</span>
       </div>
       ${rows.length === 0
         ? '<div class="no-res">Aucun résultat disponible — exécute la tâche d\'abord</div>'
@@ -357,19 +357,19 @@ async function showTaskResults(id) {
           <div class="listings-card" style="margin-bottom:16px">
             <div class="listings-head">
               <div class="listings-title">${escHtml(row.card_entry)}</div>
-              <span style="font-size:10px;color:var(--t3)">${row.run_at ? new Date(row.run_at).toLocaleString('fr-FR') : ''}</span>
+              <span style="font-size:11px;color:var(--t3)">${row.run_at ? new Date(row.run_at).toLocaleString('fr-FR') : ''}</span>
             </div>
             ${row.avg_price != null ? `
               <div class="avg-hero" style="margin:12px 0">
                 <div class="avg-hero-main">
                   <div class="avg-label">Moyenne</div>
-                  <div class="avg-val">${cur}${Number(row.avg_price).toFixed(2)}</div>
+                  <div class="avg-val">${fmtEur(row.avg_price, cur)}</div>
                   <div class="avg-count-text">${row.count} vente(s)</div>
                 </div>
                 <div class="avg-hero-median">
                   <div class="median-label">Médiane</div>
-                  <div class="median-val">${cur}${Number(row.median).toFixed(2)}</div>
-                  <div class="avg-count-text">min ${cur}${Number(row.min_price).toFixed(2)} · max ${cur}${Number(row.max_price).toFixed(2)}</div>
+                  <div class="median-val">${fmtEur(row.median, cur)}</div>
+                  <div class="avg-count-text">min ${fmtEur(row.min_price, cur)} · max ${fmtEur(row.max_price, cur)}</div>
                 </div>
               </div>` : '<div class="no-res" style="padding:10px">Aucune vente trouvée</div>'}
             ${(row.results || []).slice(0, 10).map((r, i) => `
@@ -377,7 +377,7 @@ async function showTaskResults(id) {
                 <span class="l-num">${i + 1}</span>
                 ${r.img ? `<img class="l-thumb" src="${escHtml(ebayThumb(r.img))}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'l-thumb'}))">` : '<div class="l-thumb"></div>'}
                 <div class="l-info"><div class="l-title">${escHtml(r.title || '')}</div><div class="l-meta">${escHtml(r.condition || '')}${r.date ? ' · ' + escHtml(r.date) : ''}</div></div>
-                <span class="l-price">${escHtml(r.priceFormatted || '')}</span>
+                <span class="l-price">${r.price != null && !isNaN(r.price) ? fmtEur(r.price, r.currency) : escHtml(r.priceFormatted || '')}</span>
                 ${r.link ? `<a class="l-link" href="${escHtml(ebayItemLink(r.link))}" target="_blank" rel="noopener">↗</a>` : ''}
               </div>`).join('')}
           </div>`).join('')}`;

@@ -91,7 +91,7 @@ function renderHistorySection() {
   return history.map(h => {
     const hasData = h.ts && _histData[h.ts];
     const price = h.avgPrice != null ? Math.abs(parseFloat(h.avgPrice)) : null;
-    const priceStr = price != null ? `${(h.currency || '€')}${price.toFixed(2)}` : '—';
+    const priceStr = price != null ? fmtEur(price, h.currency) : '—';
     const tags = [];
     if (h.country) tags.push(`<span class="hist-tag">${COUNTRY_FLAG[h.country] || h.country}</span>`);
     if (h.cardNumber) tags.push(`<span class="hist-tag">#${escHtml(h.cardNumber)}</span>`);

@@ -92,7 +92,7 @@ async function loadCartesBrowser() {
     }
   } catch { /* cache corrompu, on retélécharge */ }
 
-  el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--t3);font-size:11px">Chargement des séries… (peut prendre quelques secondes)</div>';
+  el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--t3);font-size:12px">Chargement des séries… (peut prendre quelques secondes)</div>';
   try {
     const data = await fetch(TCGDEX + '/series').then(r => r.json());
     _cbState.seriesList = Array.isArray(data) ? data.reverse() : [];
@@ -103,7 +103,7 @@ async function loadCartesBrowser() {
 
 async function cbOpenSeries(seriesId) {
   const el = document.getElementById('cartesBrowserContent');
-  el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--t3);font-size:11px">Chargement…</div>';
+  el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--t3);font-size:12px">Chargement…</div>';
   try {
     const data = await fetch(TCGDEX + '/series/' + seriesId).then(r => r.json());
     _cbState.series = data; _cbState.set = null; _cbState.view = 'sets';
@@ -113,7 +113,7 @@ async function cbOpenSeries(seriesId) {
 
 async function cbOpenSet(setId) {
   const el = document.getElementById('cartesBrowserContent');
-  el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--t3);font-size:11px">Chargement des cartes…</div>';
+  el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--t3);font-size:12px">Chargement des cartes…</div>';
   try {
     const data = await fetch(TCGDEX + '/sets/' + setId).then(r => r.json());
     // TCGdex renvoie certains noms avec des tirets comme séparateur interne
@@ -195,8 +195,8 @@ function cbSelectCardById(localId) {
   if (bar) {
     bar.style.display = 'flex';
     bar.style.flexWrap = 'wrap';
-    bar.innerHTML = '<span style="font-size:11px;color:var(--t1)">' + escHtml(card.name) + ' <span style="color:var(--t3)">' + escHtml(cbPickNumber(card)) + '</span></span>'
-      + '<span id="cb-variants" style="display:flex;gap:4px;flex-wrap:wrap;font-size:10px;color:var(--t3)">variantes…</span>'
+    bar.innerHTML = '<span style="font-size:12px;color:var(--t1)">' + escHtml(card.name) + ' <span style="color:var(--t3)">' + escHtml(cbPickNumber(card)) + '</span></span>'
+      + '<span id="cb-variants" style="display:flex;gap:4px;flex-wrap:wrap;font-size:11px;color:var(--t3)">variantes…</span>'
       + '<button class="cb-use-btn" onclick="cbUseCard()">↙ Utiliser dans la recherche</button>';
     cbLoadVariants(card);
   }
@@ -397,7 +397,7 @@ function renderCartesBrowser() {
   } else if (_cbState.view === 'cards') {
     body = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'
       + '<input type="text" style="flex:1" placeholder="Filtrer par nom ou numéro…" oninput="cbFilterCards(this.value)">'
-      + '<span style="font-size:10px;color:var(--t3);white-space:nowrap">' + _cbState.cards.length + ' cartes</span></div>'
+      + '<span style="font-size:11px;color:var(--t3);white-space:nowrap">' + _cbState.cards.length + ' cartes</span></div>'
       + '<div class="cb-grid" id="cb-cards-grid">' + _cbState.cards.map(cbCardHtml).join('') + '</div>';
   }
 
@@ -427,15 +427,15 @@ async function loadHistoryCards() {
   const d = await fetch('/api/history-cards', { credentials: 'include' }).then(r => r.json()).catch(() => ({ success: false }));
   if (!d.success) { el.innerHTML = '<div class="no-res">Impossible de charger la liste</div>'; return; }
   const ago = t => t ? new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : 'en attente';
-  el.innerHTML = `<div style="font-size:10px;color:var(--t3);margin-bottom:6px">${d.cards.length} carte(s) · appels API eBay aujourd'hui : ${d.apiCallsToday} / ${d.apiCap}</div>`
+  el.innerHTML = `<div style="font-size:11px;color:var(--t3);margin-bottom:6px">${d.cards.length} carte(s) · appels API eBay aujourd'hui : ${d.apiCallsToday} / ${d.apiCap}</div>`
     + d.cards.map((c, i) => `<div style="display:flex;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--bd);font-size:12px">
         <div style="flex:1;min-width:0;color:var(--t1)">${escHtml(c.name)}${c.number ? ' <span style="color:var(--t3)">· ' + escHtml(c.number) + '</span>' : ''}</div>
-        <span style="font-size:10px;color:var(--t3)">${escHtml(c.origin)}</span>
-        <span style="font-size:10px;color:var(--t2)">${c.active} annonce(s) suivie(s)</span>
-        <span style="font-size:10px;color:var(--green)">${c.sales} vente(s) / 90 j</span>
-        <span style="font-size:10px;color:var(--t3)">relevé : ${ago(c.lastScan)}</span>
-        <button class="btn-ghost" style="font-size:10px;padding:2px 8px" data-name="${escHtml(c.name)}" data-number="${escHtml(c.number)}" onclick="toggleHistoryChart(this, ${i})">Courbe</button>
-        <button class="btn-ghost" style="font-size:10px;padding:2px 8px" data-name="${escHtml(c.name)}" data-number="${escHtml(c.number)}" onclick="toggleTrackedListings(this, ${i})">Voir les annonces</button>
+        <span style="font-size:11px;color:var(--t3)">${escHtml(c.origin)}</span>
+        <span style="font-size:11px;color:var(--t2)">${c.active} annonce(s) suivie(s)</span>
+        <span style="font-size:11px;color:var(--green)">${c.sales} vente(s) / 90 j</span>
+        <span style="font-size:11px;color:var(--t3)">relevé : ${ago(c.lastScan)}</span>
+        <button class="btn-ghost" style="font-size:11px;padding:2px 8px" data-name="${escHtml(c.name)}" data-number="${escHtml(c.number)}" onclick="toggleHistoryChart(this, ${i})">Courbe</button>
+        <button class="btn-ghost" style="font-size:11px;padding:2px 8px" data-name="${escHtml(c.name)}" data-number="${escHtml(c.number)}" onclick="toggleTrackedListings(this, ${i})">Voir les annonces</button>
       </div>
       <div id="historyChart${i}"></div>
       <div id="trackedListings${i}"></div>`).join('');
@@ -462,21 +462,21 @@ async function toggleTrackedListings(btn, i) {
     .then(r => r.json()).catch(() => ({ success: false }));
   if (!d.success) { box.innerHTML = '<div class="no-res">Impossible de charger les annonces</div>'; return; }
   btn.textContent = 'Masquer';
-  if (!d.listings.length) { box.innerHTML = '<div class="no-res" style="font-size:11px">Aucune annonce suivie pour l\'instant</div>'; return; }
+  if (!d.listings.length) { box.innerHTML = '<div class="no-res" style="font-size:12px">Aucune annonce suivie pour l\'instant</div>'; return; }
   const date = t => t ? new Date(t).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
   box.innerHTML = `<div style="max-height:400px;overflow:auto;margin:4px 0 8px 12px;border-left:2px solid var(--bd);padding-left:8px">${d.listings.map(l => {
     const [label, color] = LISTING_STATUS[l.status] || [l.status, 'var(--t3)'];
     const href = l.url ? escHtml(l.source === 'vinted' ? l.url : ebayItemLink(l.url)) : '';
     const type = l.source === 'vinted' ? 'Vinted' : l.end_time ? 'eBay enchère' : 'eBay achat immédiat';
     const when = l.status === 'sold' ? 'vendue le ' + date(l.sold_at) : l.end_time && l.status === 'active' ? 'fin ' + date(l.end_time) : 'vue le ' + date(l.last_seen);
-    return `<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--bd);font-size:11px">
+    return `<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--bd);font-size:12px">
       ${l.image ? `<img src="${escHtml(ebayThumb(l.image))}" loading="lazy" style="width:32px;height:32px;object-fit:cover;border-radius:2px">` : '<div style="width:32px"></div>'}
       <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(l.title || '')}">${href ? `<a href="${href}" target="_blank" rel="noopener" style="color:var(--t1)">${escHtml(l.title || '')}</a>` : escHtml(l.title || '')}</div>
       <span style="color:var(--t3);white-space:nowrap">${type}${l.bid_count ? ' · ' + l.bid_count + ' enchère(s)' : ''}${l.condition ? ' · ' + escHtml(l.condition) : ''}</span>
       <span style="color:var(--t3);white-space:nowrap">${when}</span>
-      <b style="white-space:nowrap">${Number(l.price).toFixed(2)} €</b>
+      <b style="white-space:nowrap">${fmtEur(l.price)}</b>
       <span style="color:${color};white-space:nowrap" title="${escHtml(l.reject_reason || '')}">${label}${l.reject_reason ? ' (' + escHtml(l.reject_reason) + ')' : ''}</span>
-      ${href ? `<a href="${href}" target="_blank" rel="noopener" class="btn-ghost" style="font-size:10px;padding:2px 8px;text-decoration:none;white-space:nowrap">Voir l'annonce ↗</a>` : ''}
+      ${href ? `<a href="${href}" target="_blank" rel="noopener" class="btn-ghost" style="font-size:11px;padding:2px 8px;text-decoration:none;white-space:nowrap">Voir l'annonce ↗</a>` : ''}
     </div>`;
   }).join('')}</div>`;
 }
@@ -601,15 +601,15 @@ async function loadTracking() {
         <div class="auth-error" id="tr-time-warning" style="color:var(--fire2);margin-bottom:8px"></div>
         <div class="tracking-form-row">
           <div class="auth-field" style="min-width:130px">
-            <label>Prix mini (€) <span style="opacity:.4;font-size:8px">(alerte si en dessous)</span></label>
+            <label>Prix mini (€) <span style="opacity:.4;font-size:11px">(alerte si en dessous)</span></label>
             <input type="number" id="tr-priceMin" placeholder="—" min="0" step="0.5">
           </div>
           <div class="auth-field" style="min-width:130px">
-            <label>Prix max (€) <span style="opacity:.4;font-size:8px">(alerte si au-dessus)</span></label>
+            <label>Prix max (€) <span style="opacity:.4;font-size:11px">(alerte si au-dessus)</span></label>
             <input type="number" id="tr-priceMax" placeholder="—" min="0" step="0.5">
           </div>
           <div class="auth-field" style="min-width:180px">
-            <label>Salon alerte <span style="opacity:.4;font-size:8px">(opt.)</span></label>
+            <label>Salon alerte <span style="opacity:.4;font-size:11px">(opt.)</span></label>
             <select id="tr-channelId">
               <option value="">— Aucun —</option>
               ${(allCh || []).map(c => `<option value="${escHtml(c.id)}">${c.parentName ? escHtml(c.parentName) + ' / ' : ''}#${escHtml(c.name)}</option>`).join('')}
@@ -909,7 +909,7 @@ const TR_VARIANT_OPTIONS = [['Normale', 'Normale (holo si elle existe en holo)']
 const trVariantOptionsHtml = (sel = 'Normale') => TR_VARIANT_OPTIONS.map(([v, l]) => `<option value="${escHtml(v)}" ${v === sel ? 'selected' : ''}>${escHtml(l)}</option>`).join('');
 function trVariantLine(cote, own = 'Normale') {
   const parts = TR_VARIANTS.filter(v => v !== own).map(v => [v, cote?.graded?.[v]?.estimate]).filter(([, e]) => e?.count)
-    .map(([v, e]) => `${escHtml(v)} : <b>${Number(e.median).toFixed(2).replace('.', ',')} €</b> (${e.count} vente${e.count > 1 ? 's' : ''}, ${e.days} j)`);
+    .map(([v, e]) => `${escHtml(v)} : <b>${fmtEur(e.median)}</b> (${e.count} vente${e.count > 1 ? 's' : ''}, ${e.days} j)`);
   return parts.length ? `<div class="tracking-card-meta tr-variants">${parts.join(' · ')}</div>` : '';
 }
 
@@ -933,7 +933,7 @@ function renderTrackingCard(item, stats) {
     <label class="tr-check" title="Sélectionner"><input type="checkbox" class="tr-sel" value="${item.id}" ${_trSelected.has(item.id) ? 'checked' : ''} onchange="trToggleSelect(${item.id},this.checked)"></label>
     ${item.cardNumber ? `<img src="/api/card-image?name=${encodeURIComponent(item.cardName)}&number=${encodeURIComponent(item.cardNumber)}" loading="lazy" alt="" onerror="this.remove()" onclick="window.open(this.src+'&size=high','_blank')" style="width:46px;height:64px;object-fit:contain;flex:none;cursor:zoom-in;border-radius:2px">` : ''}
     <div class="tracking-card-info">
-      <div class="tracking-card-name">${escHtml(item.cardName)}${item.cardNumber ? ' <span style="color:var(--t3);font-weight:400">· ' + escHtml(item.cardNumber) + '</span>' : ''}${item.variant && item.variant !== 'Normale' ? ' <span class="tr-variant-badge" style="font-size:10px;font-weight:500;color:var(--ice2);border:1px solid currentColor;border-radius:3px;padding:0 5px;margin-left:4px">' + escHtml(item.variant) + '</span>' : ''}${!enabled ? ' <span style="font-size:9px;color:var(--t3);letter-spacing:1px">En pause</span>' : ''}</div>
+      <div class="tracking-card-name">${escHtml(item.cardName)}${item.cardNumber ? ' <span style="color:var(--t3);font-weight:400">· ' + escHtml(item.cardNumber) + '</span>' : ''}${item.variant && item.variant !== 'Normale' ? ' <span class="tr-variant-badge" style="font-size:11px;font-weight:500;color:var(--ice2);border:1px solid currentColor;border-radius:3px;padding:0 5px;margin-left:4px">' + escHtml(item.variant) + '</span>' : ''}${!enabled ? ' <span style="font-size:11px;color:var(--t3);letter-spacing:1px">En pause</span>' : ''}</div>
       <div class="tracking-card-meta">${escHtml(item.country)} · ${freq}, ${time} · Dernier relevé : ${lastRun}${filterBits ? ' · ' + filterBits : ''}</div>
       ${item.cote ? `<div class="tracking-card-meta">${renderCoteLine(item.cote)}</div>` : ''}
       ${item.variantMissing ? `<div class="tracking-card-meta" style="color:var(--fire2)">Cette carte n'existe pas en ${escHtml(item.variant)} d'après TCGdex (existe en : ${escHtml(item.variantMissing.join(', '))}) : change la variante avec ✎</div>` : ''}
@@ -941,21 +941,21 @@ function renderTrackingCard(item, stats) {
     </div>
     ${item.cote?.estimate?.count ? `
     <div class="tracking-card-stats" title="Estimation = prix du milieu des ventes réelles de la période la plus récente qui en a assez (7, 14, 30 ou 90 j)">
-      <div class="tracking-stat"><div class="tracking-stat-val" style="color:var(--green)">€${Number(item.cote.estimate.median).toFixed(2)}</div><div class="tracking-stat-lbl">Estim. ${item.cote.estimate.days} j</div></div>
-      <div class="tracking-stat"><div class="tracking-stat-val">€${Number(item.cote.estimate.min).toFixed(0)}–${Number(item.cote.estimate.max).toFixed(0)}</div><div class="tracking-stat-lbl">Fourchette</div></div>
+      <div class="tracking-stat"><div class="tracking-stat-val" style="color:var(--green)">${fmtEur(item.cote.estimate.median)}</div><div class="tracking-stat-lbl">Estim. ${item.cote.estimate.days} j</div></div>
+      <div class="tracking-stat"><div class="tracking-stat-val">${Number(item.cote.estimate.min).toFixed(0)}–${Number(item.cote.estimate.max).toFixed(0)} €</div><div class="tracking-stat-lbl">Fourchette</div></div>
       <div class="tracking-stat"><div class="tracking-stat-val">${item.cote.estimate.count}</div><div class="tracking-stat-lbl">Ventes</div></div>
-      <div class="tracking-stat"><div class="tracking-stat-val" style="font-size:11px;color:${CONFIDENCE_COLOR[item.cote.estimate.confidence?.level] || 'var(--t2)'}">${item.cote.estimate.confidence?.level || '—'}</div><div class="tracking-stat-lbl">Confiance</div></div>
+      <div class="tracking-stat"><div class="tracking-stat-val" style="font-size:12px;color:${CONFIDENCE_COLOR[item.cote.estimate.confidence?.level] || 'var(--t2)'}">${item.cote.estimate.confidence?.level || '—'}</div><div class="tracking-stat-lbl">Confiance</div></div>
     </div>` : stats?.avg_price != null ? `
     <div class="tracking-card-stats">
-      <div class="tracking-stat"><div class="tracking-stat-val">${cur}${Number(stats.avg_price).toFixed(2)}</div><div class="tracking-stat-lbl">Moy.</div></div>
-      <div class="tracking-stat"><div class="tracking-stat-val">${cur}${Number(stats.median).toFixed(2)}</div><div class="tracking-stat-lbl">Méd.</div></div>
+      <div class="tracking-stat"><div class="tracking-stat-val">${fmtEur(stats.avg_price, cur)}</div><div class="tracking-stat-lbl">Moy.</div></div>
+      <div class="tracking-stat"><div class="tracking-stat-val">${fmtEur(stats.median, cur)}</div><div class="tracking-stat-lbl">Méd.</div></div>
       <div class="tracking-stat"><div class="tracking-stat-val">${stats.count}</div><div class="tracking-stat-lbl">Ventes</div></div>
-    </div>` : '<div style="font-size:10px;color:var(--t3);padding:0 8px">Pas encore de vente enregistrée</div>'}
+    </div>` : '<div style="font-size:11px;color:var(--t3);padding:0 8px">Pas encore de vente enregistrée</div>'}
     <div class="tracking-card-actions">
       <button class="acc-btn" onclick="showTrackingHistory(${item.id},${jsArg(item.cardName + (item.cardNumber ? ' ' + item.cardNumber : '') + (item.variant && item.variant !== 'Normale' ? ' · ' + item.variant : ''))},${jsArg(item.cardName)},${jsArg(item.cardNumber || '')})" title="Évolution du prix"><svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" style="display:block;margin:auto"><rect x="1" y="6" width="2.5" height="5" rx="0.5"/><rect x="4.75" y="3" width="2.5" height="8" rx="0.5"/><rect x="8.5" y="1" width="2.5" height="10" rx="0.5"/></svg></button>
       <button class="acc-btn" id="trrun-${item.id}" onclick="runTrackingNow(${item.id},this)" title="Analyser maintenant">▶</button>
       <button class="acc-btn" onclick="toggleTrackingEdit(${item.id})" title="Modifier">✎</button>
-      <button class="acc-btn" onclick="toggleTracking(${item.id},this)" title="${enabled ? 'Mettre en pause' : 'Activer'}" style="font-size:10px">${enabled ? '⏸' : '▶▶'}</button>
+      <button class="acc-btn" onclick="toggleTracking(${item.id},this)" title="${enabled ? 'Mettre en pause' : 'Activer'}" style="font-size:11px">${enabled ? '⏸' : '▶▶'}</button>
       <button class="acc-btn danger" id="trdel-${item.id}" onclick="deleteTracking(${item.id},this)" title="Supprimer">✕</button>
     </div>
     </div>
@@ -979,7 +979,7 @@ function renderTrackingThresholdBadge(item, stats) {
   const label = below ? 'Sous le seuil' : 'Au-dessus du seuil';
   const color = below ? 'var(--green)' : 'var(--fire2)';
   return `<div class="tracking-threshold-badge" style="color:${color};border-color:${color}">
-    🔔 ${label} — ${cur}${Number(avg).toFixed(2)} (limite ${cur}${threshold})
+    🔔 ${label} — ${fmtEur(avg, cur)} (limite ${fmtEur(threshold, cur)})
   </div>`;
 }
 
@@ -1052,15 +1052,15 @@ function renderTrackingEditForm(item) {
       </div>
       <div class="auth-error" id="tre-time-warning-${id}" style="flex-basis:100%"></div>
       <div class="auth-field" style="min-width:130px">
-        <label>Prix mini (€) <span style="opacity:.4;font-size:8px">(alerte si en dessous)</span></label>
+        <label>Prix mini (€) <span style="opacity:.4;font-size:11px">(alerte si en dessous)</span></label>
         <input type="number" id="tre-priceMin-${id}" value="${item.priceMin ?? ''}" min="0" step="0.5">
       </div>
       <div class="auth-field" style="min-width:130px">
-        <label>Prix max (€) <span style="opacity:.4;font-size:8px">(alerte si au-dessus)</span></label>
+        <label>Prix max (€) <span style="opacity:.4;font-size:11px">(alerte si au-dessus)</span></label>
         <input type="number" id="tre-priceMax-${id}" value="${item.priceMax ?? ''}" min="0" step="0.5">
       </div>
       <div class="auth-field" style="min-width:180px">
-        <label>Salon alerte <span style="opacity:.4;font-size:8px">(opt.)</span></label>
+        <label>Salon alerte <span style="opacity:.4;font-size:11px">(opt.)</span></label>
         <select id="tre-channelId-${id}">
           <option value="">— Aucun —</option>
           ${(allCh || []).map(c => `<option value="${escHtml(c.id)}" ${item.channelId===c.id?'selected':''}>${c.parentName ? escHtml(c.parentName) + ' / ' : ''}#${escHtml(c.name)}</option>`).join('')}
@@ -1190,7 +1190,7 @@ function buildPriceChart(rows, cur) {
 
   const yLabels = [minV, minV + range / 2, maxV].map((v) => {
     const y = cy(v);
-    return `<text x="${PL - 6}" y="${y + 4}" text-anchor="end" font-size="9" fill="var(--t3)">${cur}${v.toFixed(0)}</text>
+    return `<text x="${PL - 6}" y="${y + 4}" text-anchor="end" font-size="9" fill="var(--t3)">${fmtEur(v, cur, 0)}</text>
             <line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="var(--bd)" stroke-width="0.5" stroke-dasharray="3,3"/>`;
   }).join('');
 
@@ -1204,7 +1204,7 @@ function buildPriceChart(rows, cur) {
 
   const dots = pts.map((r, i) => {
     const x = cx(i), y = cy(r.avg_price || 0);
-    const tip = `${cur}${Number(r.avg_price || 0).toFixed(2)} · ${r.run_at ? new Date(r.run_at).toLocaleDateString('fr-FR') : ''}`;
+    const tip = `${fmtEur(r.avg_price || 0, cur)} · ${r.run_at ? new Date(r.run_at).toLocaleDateString('fr-FR') : ''}`;
     return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="var(--ice2)" stroke="var(--surface)" stroke-width="1.5"><title>${tip}</title></circle>`;
   }).join('');
 
@@ -1230,29 +1230,29 @@ async function showTrackingHistory(id, label, cardName = '', cardNumber = '') {
     const coteChart = cardName ? coteChartHtml(cardName, cardNumber, trItem?.variant && trItem.variant !== 'Normale' ? trItem.variant : 'raw') : '';
     const chart = rows.length >= 2 ? `
       <div class="listings-card" style="padding:16px 20px;margin-bottom:12px">
-        <div style="font-size:9px;color:var(--t3);letter-spacing:1px;margin-bottom:10px">Moyenne des relevés du Suivi</div>
+        <div style="font-size:11px;color:var(--t3);letter-spacing:1px;margin-bottom:10px">Moyenne des relevés du Suivi</div>
         ${buildPriceChart(rows, cur)}
       </div>` : '';
 
     el.innerHTML = `
       <div style="margin-bottom:14px;display:flex;align-items:center;gap:10px">
         <button class="btn-test btn-inline" onclick="loadTracking()">← Retour</button>
-        <span style="font-family:var(--fm);font-size:10px;color:var(--t2);letter-spacing:1px">HISTORIQUE · ${label}</span>
-        <span style="font-size:10px;color:var(--t3);margin-left:auto">${rows.length} relevé${rows.length > 1 ? 's' : ''}</span>
+        <span style="font-family:var(--fm);font-size:11px;color:var(--t2);letter-spacing:1px">HISTORIQUE · ${label}</span>
+        <span style="font-size:11px;color:var(--t3);margin-left:auto">${rows.length} relevé${rows.length > 1 ? 's' : ''}</span>
       </div>
       ${coteChart}
       ${rows.length === 0
-        ? '<div class="no-res" style="font-size:11px">Aucun relevé du Suivi enregistré (la page des ventes eBay est souvent bloquée sur le Pi). La courbe ci-dessus vient des ventes repérées en continu.</div>'
+        ? '<div class="no-res" style="font-size:12px">Aucun relevé du Suivi enregistré (la page des ventes eBay est souvent bloquée sur le Pi). La courbe ci-dessus vient des ventes repérées en continu.</div>'
         : `${chart}<div style="display:flex;flex-direction:column;gap:6px">
             ${rows.map(row => {
               const date = row.run_at ? new Date(row.run_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
               return `<div class="listings-card" style="display:flex;align-items:center;gap:16px;padding:10px 16px">
-                <div style="font-size:10px;color:var(--t3);min-width:110px;flex-shrink:0">${date}</div>
+                <div style="font-size:11px;color:var(--t3);min-width:110px;flex-shrink:0">${date}</div>
                 <div style="display:flex;gap:16px;flex-wrap:wrap">
-                  <div class="tracking-stat"><div class="tracking-stat-val">${cur}${Number(row.avg_price || 0).toFixed(2)}</div><div class="tracking-stat-lbl">Moy.</div></div>
-                  <div class="tracking-stat"><div class="tracking-stat-val">${cur}${Number(row.median || 0).toFixed(2)}</div><div class="tracking-stat-lbl">Méd.</div></div>
-                  <div class="tracking-stat"><div class="tracking-stat-val">${cur}${Number(row.min_price || 0).toFixed(2)}</div><div class="tracking-stat-lbl">Min</div></div>
-                  <div class="tracking-stat"><div class="tracking-stat-val">${cur}${Number(row.max_price || 0).toFixed(2)}</div><div class="tracking-stat-lbl">Max</div></div>
+                  <div class="tracking-stat"><div class="tracking-stat-val">${fmtEur(row.avg_price || 0, cur)}</div><div class="tracking-stat-lbl">Moy.</div></div>
+                  <div class="tracking-stat"><div class="tracking-stat-val">${fmtEur(row.median || 0, cur)}</div><div class="tracking-stat-lbl">Méd.</div></div>
+                  <div class="tracking-stat"><div class="tracking-stat-val">${fmtEur(row.min_price || 0, cur)}</div><div class="tracking-stat-lbl">Min</div></div>
+                  <div class="tracking-stat"><div class="tracking-stat-val">${fmtEur(row.max_price || 0, cur)}</div><div class="tracking-stat-lbl">Max</div></div>
                   <div class="tracking-stat"><div class="tracking-stat-val">${row.count || 0}</div><div class="tracking-stat-lbl">Ventes</div></div>
                 </div>
               </div>`;
@@ -1388,9 +1388,9 @@ function renderServerPanel() {
     <div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">
       <button class="btn-primary" id="serverRestartBtn" onclick="triggerServerRestart()">Redémarrer le serveur</button>
       <button class="btn-danger" id="serverStopBtn" onclick="triggerServerStop()">Arrêter le serveur</button>
-      <span id="serverRestartStatus" style="font-size:11px;color:var(--t3)"></span>
+      <span id="serverRestartStatus" style="font-size:12px;color:var(--t3)"></span>
     </div>
-    <div id="serverLogBox" style="background:#0b0d10;border:1px solid var(--bd2);border-radius:6px;padding:10px 12px;height:420px;overflow-y:auto;font-family:'Space Mono',monospace;font-size:11px;line-height:1.6;white-space:pre-wrap;word-break:break-word"></div>`;
+    <div id="serverLogBox" style="background:#0b0d10;border:1px solid var(--bd2);border-radius:6px;padding:10px 12px;height:420px;overflow-y:auto;font-family:'Space Mono',monospace;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word"></div>`;
 }
 
 function startServerLogPoll() {
@@ -1531,7 +1531,7 @@ async function accShowTasks(userId, username) {
       <div class="accounts-panel">
         <div style="margin-bottom:12px;display:flex;align-items:center;gap:10px">
           <button class="btn-test btn-inline" onclick="loadAdminAccounts()">← Retour</button>
-          <span style="font-family:var(--fm);font-size:10px;color:var(--t2);letter-spacing:1px">TÂCHES DE ${escHtml(username).toUpperCase()}</span>
+          <span style="font-family:var(--fm);font-size:11px;color:var(--t2);letter-spacing:1px">TÂCHES DE ${escHtml(username).toUpperCase()}</span>
         </div>
         ${tasks.length === 0
           ? '<div class="no-res">Aucune tâche planifiée</div>'

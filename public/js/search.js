@@ -32,7 +32,7 @@ function setSelDisplay(n) { document.getElementById('chSel').innerHTML = `<div c
 
 function renderCh(list) {
   const el = document.getElementById('chList');
-  if (!list.length) { el.innerHTML = '<div style="padding:10px;font-size:11px;color:var(--t3);text-align:center">Aucun salon</div>'; return; }
+  if (!list.length) { el.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--t3);text-align:center">Aucun salon</div>'; return; }
   let h = '', last = null;
   list.forEach(c => {
     if (c.parentName !== last) { h += `<div class="ch-group">${escHtml(c.parentName || 'Salons')}</div>`; last = c.parentName; }
@@ -114,10 +114,10 @@ async function detectSerieFromAPI(cardName, numStr) {
         `<button onclick="pickCardResult(${JSON.stringify(c).replace(/"/g,'&quot;')})" style="
           display:block;width:100%;text-align:left;margin-bottom:4px;
           background:var(--shbg);border:1px solid var(--bd);border-radius:2px;
-          padding:5px 8px;cursor:pointer;font-size:10px;color:var(--t1);
+          padding:5px 8px;cursor:pointer;font-size:11px;color:var(--t1);
           font-family:var(--fb);transition:border-color .15s
         " onmouseover="this.style.borderColor='var(--bd2)'" onmouseout="this.style.borderColor='var(--bd)'">
-          <span style="color:var(--ice2);font-family:var(--fm);font-size:9px">${escHtml(c.set.name)}</span>
+          <span style="color:var(--ice2);font-family:var(--fm);font-size:11px">${escHtml(c.set.name)}</span>
           &nbsp;·&nbsp;#${escHtml(c.number)}
         </button>`
       ).join('');
@@ -330,8 +330,8 @@ function recomputeStats() {
   const mid = Math.floor(sorted.length / 2);
   const median = sorted.length ? (sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2).toFixed(2) : null;
 
-  if (avg) document.querySelector('.avg-val').textContent = cur + avg;
-  if (median) document.querySelector('.median-val').textContent = cur + median;
+  if (avg) document.querySelector('.avg-val').textContent = fmtEur(avg, cur);
+  if (median) document.querySelector('.median-val').textContent = fmtEur(median, cur);
   const countEl = document.querySelector('.avg-count-text');
   if (countEl) countEl.textContent = activePrices.length + ' annonces analysées';
 
@@ -388,7 +388,7 @@ function renderResults(data) {
        <button class="btn-discord-send" id="discordSendBtn" onclick="sendToDiscord()" style="${data.discord ? 'margin-top:8px' : ''}">${data.discord ? '↻ Renvoyer sur Discord' : 'Envoyer sur Discord'} · #${selName}</button>`
     : (_currentUser?.role === 'admin' ? `<button class="btn-discord-send" onclick="openDiscordSettings()">Envoyer sur Discord…</button>` : '');
 
-  const warningHtml = data.ebay?.warning ? `<div style="margin:0 0 14px;padding:10px 14px;border:1px solid rgba(255,107,53,0.35);border-radius:2px;background:rgba(255,107,53,0.06);font-size:11px;color:var(--fire2);font-family:var(--fh);letter-spacing:0.5px">⚠ ${data.ebay.warning}</div>` : '';
+  const warningHtml = data.ebay?.warning ? `<div style="margin:0 0 14px;padding:10px 14px;border:1px solid rgba(255,107,53,0.35);border-radius:2px;background:rgba(255,107,53,0.06);font-size:12px;color:var(--fire2);font-family:var(--fh);letter-spacing:0.5px">⚠ ${data.ebay.warning}</div>` : '';
 
   // Annonces en cours (Browse API, repli quand eBay bloque les ventes) : ce sont des prix demandés
   const isActive = data.ebay?.method === 'browse';
@@ -409,12 +409,12 @@ function renderResults(data) {
         ${renderEstimateHero(data.cote, data.searchParams?.variant)}
         <div class="avg-hero-main">
           <div class="avg-label">${isActive ? 'Moyenne annonces eBay' : 'Moyenne eBay'}</div>
-          <div class="avg-val">${cur}${avg}</div>
+          <div class="avg-val">${fmtEur(avg, cur)}</div>
           <div class="avg-count-text">${data.ebay?.method === 'cardmarket' ? top5.length + ' cartes' : top5.length + (isActive ? ' annonces en cours (prix demandés)' : ' annonces analysées')}</div>
         </div>
         <div class="avg-hero-median">
           <div class="median-label">${isActive ? 'Médiane annonces eBay' : 'Médiane eBay'}</div>
-          <div class="median-val">${cur}${median}</div>
+          <div class="median-val">${fmtEur(median, cur)}</div>
           <div class="avg-count-text">${data.ebay?.method === 'cardmarket' ? sorted.length + ' variantes' : sorted.length + (isActive ? ' annonces en cours, pas des ventes' : ' ventes totales')}</div>
         </div>
         ${data.cote ? renderCardmarketHero(data.cardmarket) : ''}
@@ -424,8 +424,8 @@ function renderResults(data) {
 
       <div class="results-split">
       <div class="listings-card">
-        <div class="listings-head"><div class="listings-title">${{ 'cardmarket': 'Prix marché · CardMarket', 'tcgplayer': 'Prix marché · TCGPlayer', 'browse': 'Annonces actives · eBay', 'browse-sold': 'Ventes terminées · eBay', 'scrape': 'Ventes terminées · eBay', 'finding': 'Ventes récentes · eBay' }[data.ebay?.method] || 'Ventes · eBay'}</div><div style="display:flex;align-items:center;gap:10px">${data.ebay?.url ? `<a href="${escHtml(data.ebay.url)}" rel="noopener" target="_blank" style="display:flex;align-items:center;gap:5px;font-family:var(--fm);font-size:9px;letter-spacing:1px;color:var(--ice3);text-decoration:none;opacity:.7;transition:opacity .2s" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">Voir sur eBay<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>` : ''}<span class="badge ${items.length ? 'ok' : 'bad'}">${items.length} résultats</span></div></div>
-        ${items.length ? items.map((r, i) => `<div class="listing-row" id="row-${i}"><span class="l-num">${i + 1}</span>${r.img ? `<img class="l-thumb" src="${escHtml(ebayThumb(r.img))}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'l-thumb'}))">` : '<div class="l-thumb"></div>'}<div class="l-info"><div class="l-title">${escHtml(r.title)}</div><div class="l-meta">${escHtml(r.condition || '')}${r.date ? ' · ' + escHtml(r.date) : ''}</div></div><span class="l-price">${escHtml(r.priceFormatted)}</span>${r.link ? `<a class="l-link" href="${escHtml(ebayItemLink(r.link))}" target="_blank" rel="noopener">↗</a>` : ''}<button class="excl-btn" onclick="toggleExclude(${i})" title="Exclure de la moyenne">✕</button></div>`).join('') : `<div class="no-res">${data.cote ? 'Aucune vente trouvée en direct sur eBay pour cette recherche. La cote ci-dessus vient des ventes déjà enregistrées par PokéBot.' : 'Aucune vente trouvée. Essaie un autre pays ou une période différente.'}</div>`}
+        <div class="listings-head"><div class="listings-title">${{ 'cardmarket': 'Prix marché · CardMarket', 'tcgplayer': 'Prix marché · TCGPlayer', 'browse': 'Annonces actives · eBay', 'browse-sold': 'Ventes terminées · eBay', 'scrape': 'Ventes terminées · eBay', 'finding': 'Ventes récentes · eBay' }[data.ebay?.method] || 'Ventes · eBay'}</div><div style="display:flex;align-items:center;gap:10px">${data.ebay?.url ? `<a href="${escHtml(data.ebay.url)}" rel="noopener" target="_blank" style="display:flex;align-items:center;gap:5px;font-family:var(--fm);font-size:11px;letter-spacing:1px;color:var(--ice3);text-decoration:none;opacity:.7;transition:opacity .2s" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">Voir sur eBay<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>` : ''}<span class="badge ${items.length ? 'ok' : 'muted'}">${items.length} résultats</span></div></div>
+        ${items.length ? items.map((r, i) => `<div class="listing-row" id="row-${i}"><span class="l-num">${i + 1}</span>${r.img ? `<img class="l-thumb" src="${escHtml(ebayThumb(r.img))}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'l-thumb'}))">` : '<div class="l-thumb"></div>'}<div class="l-info"><div class="l-title">${escHtml(r.title)}</div><div class="l-meta">${escHtml(r.condition || '')}${r.date ? ' · ' + escHtml(r.date) : ''}</div></div><span class="l-price">${r.price != null && !isNaN(r.price) ? fmtEur(r.price, r.currency) : escHtml(r.priceFormatted)}</span>${r.link ? `<a class="l-link" href="${escHtml(ebayItemLink(r.link))}" target="_blank" rel="noopener">↗</a>` : ''}<button class="excl-btn" onclick="toggleExclude(${i})" title="Exclure de la moyenne">✕</button></div>`).join('') : `<div class="no-res">${data.cote ? 'Aucune vente trouvée en direct sur eBay pour cette recherche. La cote ci-dessus vient des ventes déjà enregistrées par PokéBot.' : 'Aucune vente trouvée. Essaie un autre pays ou une période différente.'}</div>`}
       </div>
       ${data.cote ? '<div id="vintedDeals"></div>' : ''}
       </div>
@@ -435,7 +435,7 @@ function renderResults(data) {
 
     <div class="tab-pane" id="tab-historique">
       <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
-        <button class="btn-test" onclick="showClearHistoryConfirm(this)" style="font-size:10px;padding:5px 12px;letter-spacing:2px">Vider l'historique</button>
+        <button class="btn-test" onclick="showClearHistoryConfirm(this)" style="font-size:11px;padding:5px 12px;letter-spacing:2px">Vider l'historique</button>
       </div>
       <div class="hist-section" id="histSection">${renderHistorySection()}</div>
     </div>
@@ -483,7 +483,7 @@ function renderEstimateHero(cote, variant = '') {
   const r = seg?.estimate;
   const label = variant && variant !== 'Normale' ? ` ${escHtml(variant)}` : '';
   if (!r || !r.count) return label ? `<div class="avg-hero-median" style="padding-left:0"><div class="median-label" style="color:var(--green)">Estimation${label}</div><div class="avg-count-text" style="margin-top:10px">Pas encore de vente enregistrée pour cette variante</div></div>` : '';
-  const eur = v => '€' + Number(v).toFixed(2);
+  const eur = v => fmtEur(v);
   return `<div class="avg-hero-median hero-estimate" style="padding-left:0">
     <div class="median-label" style="color:var(--green)">Estimation${label} · ventes réelles ${r.days} j</div>
     <div class="median-val" style="color:var(--green)">${eur(r.median)}</div>
@@ -494,7 +494,7 @@ function renderEstimateHero(cote, variant = '') {
 }
 
 function renderCardmarketHero(cm) {
-  const eur = v => v != null ? '€' + Number(v).toFixed(2) : '—';
+  const eur = v => fmtEur(v);
   if (!cm || cm.avg7 == null && cm.trend == null) {
     return '<div class="avg-hero-median" style="border-right:none"><div class="median-label" style="color:var(--ice2)">CardMarket</div><div class="avg-count-text" style="margin-top:10px">Pas de prix CardMarket pour cette carte</div></div>';
   }
@@ -536,17 +536,17 @@ function renderVintedDeals(d) {
   if (!d.success) return wrap(`<div class="no-res">Vinted : ${escHtml(d.error || 'erreur')}</div>`);
   const suspicious = a => a.price < d.ref * VINTED_SUSPICIOUS_RATIO;
   const nSuspicious = d.deals.filter(suspicious).length;
-  const head = `<div class="listings-head"><div class="listings-title">Vinted · sous la médiane</div><span class="badge ${d.deals.length ? 'ok' : 'bad'}">${d.deals.length} annonce${d.deals.length > 1 ? 's' : ''}</span></div>
-    <div style="padding:6px 14px 10px;font-size:10px;color:var(--t3)">Médiane ${Number(d.ref).toFixed(2)} € (${escHtml(d.refSource)}) · ${d.scanned} annonce${d.scanned > 1 ? 's' : ''} de cette carte en ligne${nSuspicious ? ` · ${nSuspicious} à prix suspect` : ''} · vérifié à ${new Date(d.checkedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>`;
+  const head = `<div class="listings-head"><div class="listings-title">Vinted · sous la médiane</div><span class="badge ${d.deals.length ? 'ok' : 'muted'}">${d.deals.length} annonce${d.deals.length > 1 ? 's' : ''}</span></div>
+    <div style="padding:6px 14px 10px;font-size:11px;color:var(--t3)">Médiane ${fmtEur(d.ref)} (${escHtml(d.refSource)}) · ${d.scanned} annonce${d.scanned > 1 ? 's' : ''} de cette carte en ligne${nSuspicious ? ` · ${nSuspicious} à prix suspect` : ''} · vérifié à ${new Date(d.checkedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>`;
   if (!d.deals.length) return wrap(head);
   return wrap(head + d.deals.map(a => `
     <div style="display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--bd)${suspicious(a) ? ';opacity:.55' : ''}">
       ${a.image ? `<img src="${escHtml(a.image)}" alt="" loading="lazy" style="width:40px;height:40px;object-fit:cover;border-radius:2px">` : ''}
       <div style="flex:1;min-width:0;font-size:12px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(a.name || a.title)}</div>
       ${suspicious(a)
-        ? '<span title="Moins de 25 % de la médiane : souvent un prix leurre (1 €, à discuter) ou une autre carte" style="font-size:10px;padding:2px 6px;border:1px solid var(--t3);color:var(--t3);border-radius:3px;white-space:nowrap">⚠ Prix suspect</span>'
+        ? '<span title="Moins de 25 % de la médiane : souvent un prix leurre (1 €, à discuter) ou une autre carte" style="font-size:11px;padding:2px 6px;border:1px solid var(--t3);color:var(--t3);border-radius:3px;white-space:nowrap">⚠ Prix suspect</span>'
         : renderVerdictBadge(a.verdict)}
-      <span style="font-weight:700;color:var(--t1)">${a.price.toFixed(2)} €</span>
+      <span style="font-weight:700;color:var(--t1)">${fmtEur(a.price)}</span>
       <a href="${escHtml(a.url)}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none">Voir ↗</a>
     </div>`).join(''));
 }
