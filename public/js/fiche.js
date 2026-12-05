@@ -11,7 +11,7 @@ let _sheetCard = null;
 async function openCardSheetBy(setId, number, name) {
   const q = new URLSearchParams({ set: setId || '', number: number || '', name: name || '' });
   const d = await fetch('/api/prices/card?' + q, { credentials: 'include' }).then(r => r.json()).catch(() => ({}));
-  if (!d.success) { if (typeof showToast === 'function') showToast(d.error || 'Carte introuvable'); return; }
+  if (!d.success) { toast(d.error || 'Carte introuvable'); return; }
   openCardSheet(d.card);
 }
 
@@ -150,7 +150,7 @@ async function sheetToggleSale(i) {
   const excluded = !s.excluded;
   const d = await fetch(`/api/sold/${s.id}/exclude`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ excluded }) })
     .then(r => r.json()).catch(() => ({}));
-  if (!d.success) { if (typeof showToast === 'function') showToast('Échec, réessaie'); return; }
+  if (!d.success) { toast('Échec, réessaie'); return; }
   s.excluded = excluded ? 1 : 0;
   sheetRenderSales();
   // Cote recalculée tout de suite (même calcul que le serveur) : en-tête de la fiche mis à jour

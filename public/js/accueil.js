@@ -7,6 +7,7 @@
      /api/tracking         cartes suivies et leur cote 90 j (tendance 7 j / 30 j)
      /api/restock-watches  radar restock
      /api/health           santé des tâches, place sur la carte SD, quota eBay
+     /api/goals-summary    objectifs : reste à acheter, annonces à 85 % de la cote ou moins
    Admin seulement pour ces routes. Les membres et invités voient la recherche et
    leurs recherches récentes (historique local). Relu au plus une fois par minute. */
 
@@ -30,8 +31,13 @@ async function loadAccueil(force) {
   data.watches  = await get('/api/vinted-watches');
   data.radar    = await get('/api/restock-watches');
   data.health   = await get('/api/health');
-  _acc = { at: Date.now(), data, busy: false };
+  // Objectifs en dernier et sans bloquer le reste : leur calcul peut prendre plusieurs secondes sur le Pi
+  data.goals    = _acc.data?.goals || 'loading';
+  _acc = { at: Date.now(), data, busy: true };
   if (document.getElementById('accueilContent')) renderAccueil(document.getElementById('accueilContent'), data);
+  data.goals    = await get('/api/goals-summary');
+  _acc.busy = false;
+  if (document.getElementById('accueilContent') && _acc.data === data) renderAccueil(document.getElementById('accueilContent'), data);
 }
 
 function _accNum(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
@@ -57,6 +63,32 @@ function _accRecent() {
     const open = h.ts && _histData[h.ts] ? `histShow(${h.ts})` : `histRelaunch(${jsArg(h.name)},${h.ts})`;
     return `<button class="acc-row" onclick="${open}"><span class="acc-row-name">${label}</span><span class="acc-row-val">${price}</span><span class="acc-row-sub">${histRelDate(h.ts)}</span></button>`;
   }).join('');
+}
+
+function accGoGoal(id, view) {
+  _goalOpenAfterLoad = { id, view };
+  accGo('collection', 'goals');
+}
+function _accGoals(g) {
+  const head = `<div class="acc-k">Objectifs : cartes à chercher <button class="acc-link" onclick="accGo('collection','goals')">Tout voir</button></div>`;
+  if (g === 'loading') return `<section class="acc-card acc-wide">${head}<div class="acc-empty">Calcul du reste à acheter…</div></section>`;
+  if (!g?.success) return '';
+  const goals = (g.goals || []).filter(x => x.totals?.missing);
+  const eur = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+  return `<section class="acc-card acc-wide">${head}
+      ${goals.length ? `<div class="acc-table acc-goals"><div class="acc-tr acc-th"><span>Objectif</span><span>Reste à acheter</span><span title="Annonces en cours à 85 % de la cote ou moins">Affaires</span></div>
+      ${goals.slice(0, 6).map(x => {
+        const t = x.totals, total = t.sales + t.indicative;
+        const tip = `${t.missing} carte${t.missing > 1 ? 's' : ''} manquante${t.missing > 1 ? 's' : ''}` + (t.indicativeCount ? `, dont ${t.indicativeCount} en indicatif` : '') + (t.unpriced ? `, ${t.unpriced} sans cote` : '');
+        const best = x.best ? `<span class="acc-goal-best">Meilleure : ${escHtml(x.best.card?.name || '')} à ${eur(x.best.price)}, ${x.best.pct} % de la cote</span>` : '';
+        return `<button class="acc-tr acc-tr-btn" onclick="accGoGoal(${jsArg(x.id)}, ${x.deals ? "'deals'" : "'cards'"})">
+            <span class="acc-row-name">${escHtml(x.name)} <span class="acc-num">${t.missing} manquante${t.missing > 1 ? 's' : ''}</span></span>
+            <span class="acc-row-val" title="${escHtml(tip)}">${total ? (t.indicativeCount ? '≈ ' : '') + eur(total) : '—'}</span>
+            <span>${x.deals ? `<b>${_accNum(x.deals)}</b>` : '<span class="acc-nil">0</span>'}</span>
+            ${best}
+          </button>`;
+      }).join('')}</div>` : '<div class="acc-empty">Aucun objectif en cours.</div>'}
+    </section>`;
 }
 
 function renderAccueil(el, d) {
@@ -107,8 +139,9 @@ function renderAccueil(el, d) {
       ${rows.length ? `<div class="acc-table"><div class="acc-tr acc-th"><span>Carte</span><span>Estimation</span><span>7 j</span><span>30 j</span></div>
       ${rows.slice(0, 8).map(({ t, c }) => {
         const est = c.estimate?.median ?? c.median;
+        const ind = est == null && t.indicative ? t.indicative.value : null;
         const variant = t.variant && t.variant !== 'Normale' ? ` · ${escHtml(t.variant)}` : '';
-        return `<div class="acc-tr"><span class="acc-row-name">${escHtml(t.cardName)} <span class="acc-num">${escHtml(t.cardNumber || '')}${variant}</span></span><span class="acc-row-val">${est != null ? fmtEur(est) : '—'}</span><span>${_accTrend(c.trend7)}</span><span>${_accTrend(c.trend30)}</span></div>`;
+        return `<div class="acc-tr"><span class="acc-row-name">${escHtml(t.cardName)} <span class="acc-num">${escHtml(t.cardNumber || '')}${variant}</span></span><span class="acc-row-val"${ind != null ? ' title="Indicatif : pas encore de vente, d\'après les annonces en ligne"' : ''}>${est != null ? fmtEur(est) : ind != null ? '≈ ' + fmtEur(ind) : '—'}</span><span>${_accTrend(c.trend7)}</span><span>${_accTrend(c.trend30)}</span></div>`;
       }).join('')}</div>` : '<div class="acc-empty">Aucune carte suivie.</div>'}
     </section>`;
 
@@ -139,5 +172,5 @@ function renderAccueil(el, d) {
       ${bad.slice(0, 3).map(c => `<div class="acc-line"><span>${escHtml(c.label)}</span></div>`).join('')}
     </button>`;
 
-  el.innerHTML = head + `<div class="acc-grid">${detected}${vinted}${radar}${server}${tracked}${recent}</div>`;
+  el.innerHTML = head + `<div class="acc-grid">${detected}${vinted}${radar}${server}${_accGoals(d.goals)}${tracked}${recent}</div>`;
 }

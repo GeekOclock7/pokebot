@@ -6454,7 +6454,12 @@ app.get('/api/tracking', requireAdmin, async (req, res) => {
       // Cote de la variante suivie ; graded = les autres segments (Normale compris) pour la ligne d'info
       const c = await getCote(i.cardName, i.cardNumber || '', soldRows, { nonHolo: !!i.nonHolo });
       const v = trackingVariant(i);
-      out.push({ ...i, variant: v, lastStats: statsByTask[i.id] || null, cote: { ...coteSegment(c, v), graded: { ...c.graded, Normale: c.raw } } });
+      const seg = coteSegment(c, v);
+      // 5 déc. 2026 : pas de cote sur ventes pour la variante suivie → ordre de grandeur tiré des
+      // annonces en ligne de CETTE variante (même coefficient vente/annonce que l'onglet Cotes)
+      const indicative = seg?.estimate ? null
+        : await variantIndicative({ card_name: i.cardName, card_number: i.cardNumber || '', nonHolo: !!i.nonHolo }, v);
+      out.push({ ...i, variant: v, lastStats: statsByTask[i.id] || null, indicative, cote: { ...seg, graded: { ...c.graded, Normale: c.raw } } });
     }
     res.json(out);
   } catch(e) {
@@ -7592,6 +7597,7 @@ app.get('/api/goals', requireAdmin, async (req, res) => {
 });
 
 app.post('/api/goals', requireAdmin, async (req, res) => {
+  _goalsSummary = null;
   const { name } = req.body;
   if (!name?.trim()) return res.json({ success: false, error: 'Nom requis' });
   try {
@@ -7601,6 +7607,7 @@ app.post('/api/goals', requireAdmin, async (req, res) => {
 });
 
 app.delete('/api/goals/:id', requireAdmin, async (req, res) => {
+  _goalsSummary = null;
   try {
     const goal = await dbGet('SELECT id FROM goals WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
     if (!goal) return res.json({ success: false, error: 'Objectif introuvable' });
@@ -7625,7 +7632,187 @@ app.get('/api/goals/:id', requireAdmin, async (req, res) => {
   } catch(e) { res.json({ success: false, error: publicError(e) }); }
 });
 
+// ── OBJECTIFS : COÛT POUR COMPLÉTER ET CARTES À ACHETER (5 déc. 2026) ─────────────────────────
+// Une carte d'objectif vient de TCGdex ou de l'API Pokémon TCG (ids anglais : sv9-167, rsv10pt5-20,
+// mep-037…). On la relie à la carte du catalogue FR (même série, même numéro) pour lire sa cote
+// calculée d'avance. Carte jamais sortie en FR ou introuvable : « pas cotée ».
+const GOAL_SET_ALIASES = { rsv10pt5: 'sv10.5w', zsv10pt5: 'sv10.5b', cel25c: 'cel25cc', '2018sm': '2018sm-fr', '2019sm': '2019sm-fr' };
+let _catalogSetIds = null; // { at, set }
+async function catalogSetIds() {
+  if (_catalogSetIds && Date.now() - _catalogSetIds.at < 3600000) return _catalogSetIds.set;
+  const rows = await dbAll('SELECT DISTINCT set_id FROM auto_series_cards');
+  _catalogSetIds = { at: Date.now(), set: new Set(rows.map(r => r.set_id)) };
+  return _catalogSetIds.set;
+}
+async function goalSetToCatalog(prefix) {
+  const ids = await catalogSetIds();
+  if (ids.has(prefix)) return prefix;
+  if (GOAL_SET_ALIASES[prefix]) return GOAL_SET_ALIASES[prefix];
+  // sv9 → sv09, me2pt5 → me02.5, sm75 → sm7.5, swsh45 → swsh4.5, sv3pt5 → sv03.5
+  let m = prefix.match(/^(sv|me)(\d)(pt5)?$/);
+  if (m) { const id = `${m[1]}0${m[2]}${m[3] ? '.5' : ''}`; if (ids.has(id)) return id; }
+  m = prefix.match(/^(sv|me)(\d\d)pt5$/);
+  if (m) { const id = `${m[1]}${m[2]}.5`; if (ids.has(id)) return id; }
+  m = prefix.match(/^(sm|swsh)(\d+)5$/);
+  if (m) { const id = `${m[1]}${m[2]}.5`; if (ids.has(id)) return id; }
+  return null;
+}
+const digitsKey = n => (String(n || '').split('/')[0].match(/\d+/) || [''])[0].replace(/^0+(?=\d)/, '');
+// Variante de l'objectif → segment de la cote
+function goalVariantSegment(v) {
+  if (/reverse/i.test(v || '')) return 'Reverse';
+  if (/1st|1re|1ère|first/i.test(v || '')) return '1re édition';
+  return 'Normale'; // Normal, Holo, Unlimited Holo…
+}
+// Cartes du catalogue pour une liste de cartes d'objectif (Map goal_card.id → carte du catalogue)
+async function goalCardsToCatalog(cards) {
+  const out = new Map();
+  const bySet = new Map();
+  for (const gc of cards) {
+    const prefix = String(gc.card_id || '').replace(/-[^-]+$/, '');
+    const setId = await goalSetToCatalog(prefix);
+    if (!setId) continue;
+    if (!bySet.has(setId)) bySet.set(setId, await dbAll('SELECT card_name, card_number, set_id, set_name FROM auto_series_cards WHERE set_id = ?', [setId]));
+    const k = digitsKey(gc.card_number);
+    const cands = bySet.get(setId).filter(c => digitsKey(c.card_number) === k);
+    // Plusieurs cartes au même numéro (TG, galeries) : la même lettre de tête que le numéro de l'objectif
+    const letters = String(gc.card_number || '').replace(/\d.*$/, '').toLowerCase();
+    const pick = cands.length === 1 ? cands[0] : cands.find(c => String(c.card_number).toLowerCase().startsWith(letters) && letters) || (letters ? null : cands.find(c => !/^[a-z]/i.test(c.card_number)));
+    if (pick) out.set(gc.id, pick);
+  }
+  return out;
+}
+// Valeur d'une carte d'objectif : cote de sa variante, sinon indicatif (Normale seulement)
+function goalCardValue(cote, variant) {
+  if (!cote) return null;
+  const seg = goalVariantSegment(variant);
+  const s = seg === 'Normale' ? cote.price : cote.variants?.[seg];
+  if (s) return { value: s.median, kind: 'ventes', count: s.count, confidence: s.confidence, days: s.days };
+  if (seg === 'Normale' && cote.indicative) return { value: cote.indicative.value, kind: 'indicatif', asks: cote.indicative.asks };
+  return null;
+}
+async function goalPrices(goalId) {
+  const cards = await dbAll('SELECT * FROM goal_cards WHERE goal_id = ?', [goalId]);
+  const cat = await goalCardsToCatalog(cards);
+  const catList = [...new Set(cat.values())];
+  const cotes = await cardCotesFor(catList);
+  const coteOf = new Map(catList.map((c, i) => [c, cotes[i]]));
+  const items = [];
+  for (const gc of cards) {
+    const c = cat.get(gc.id);
+    const cote = c ? coteOf.get(c) : null;
+    let val = goalCardValue(cote, gc.variant);
+    // Variante sans vente (Reverse, 1re édition…) : annonces en ligne de cette variante
+    if (!val && c) {
+      await yieldLoop();
+      const ind = await variantIndicative(c, gc.variant);
+      if (ind) val = { value: ind.value, kind: 'indicatif', asks: ind.asks };
+    }
+    items.push({ id: gc.id, cardId: gc.card_id, variant: gc.variant, obtained: !!gc.obtained,
+                 catalog: c ? { setId: c.set_id, setName: c.set_name, name: c.card_name, number: c.card_number } : null,
+                 ...(val || {}) });
+  }
+  const missing = items.filter(i => !i.obtained);
+  const sum = xs => Math.round(xs.reduce((a, i) => a + i.value, 0) * 100) / 100;
+  const totals = {
+    missing: missing.length,
+    sales: sum(missing.filter(i => i.kind === 'ventes')), salesCount: missing.filter(i => i.kind === 'ventes').length,
+    indicative: sum(missing.filter(i => i.kind === 'indicatif')), indicativeCount: missing.filter(i => i.kind === 'indicatif').length,
+    unpriced: missing.filter(i => !i.kind).length,
+    owned: sum(items.filter(i => i.obtained && i.kind)), ownedCount: items.filter(i => i.obtained && i.kind).length,
+  };
+  return { items, totals, cat, cards, coteOf };
+}
+// Ordre de grandeur d'une variante sans vente : annonces eBay en ligne (achat immédiat) de cette
+// variante × coefficient vente/annonce de la nuit (même méthode que l'indicatif de l'onglet Cotes)
+async function variantIndicative(card, variant) {
+  const asks = (await activeListingsForCard(card, variant).catch(() => []))
+    .filter(l => l.source === 'ebay' && !l.end_time).map(l => l.price).sort((a, b) => a - b);
+  if (asks.length < ASK_MIN_LISTINGS) return null;
+  const med = asks[Math.floor((asks.length - 1) / 2)];
+  const k = _askStats.bands?.[askBand(med)] || _askStats.ratio || ASK_DEFAULT_RATIO;
+  return { value: Math.round(med * k * 100) / 100, asks: asks.length, askMedian: med };
+}
+// GET /api/goals/:id/prices → valeur de chaque carte + total « reste à acheter »
+app.get('/api/goals/:id/prices', requireAdmin, async (req, res) => {
+  try {
+    const goal = await dbGet('SELECT id FROM goals WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
+    if (!goal) return res.json({ success: false, error: 'Objectif introuvable' });
+    const { items, totals } = await goalPrices(goal.id);
+    res.json({ success: true, items, totals });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// Annonces en cours (eBay achat immédiat, enchères, Vinted) déjà suivies pour une carte du catalogue,
+// non gradées, de la bonne variante. Lecture seule de tracked_listings (index sur le numéro).
+// Cartes géantes (Jumbo) : autre produit que la carte normale. Annonce pas revue depuis 7 jours :
+// probablement déjà vendue ou retirée (le suivi n'a pas encore pu la repasser)
+const OVERSIZE_RE = /\b(jumbo|oversized?|g[ée]ante?s?)\b/i;
+const LISTING_FRESH_MS = 7 * 86400000;
+async function activeListingsForCard(c, variant) {
+  const num = String(c.card_number || '').toLowerCase().split('/')[0].trim().replace(/^0+/, '');
+  if (!num) return [];
+  // « +status / +price » : SQLite passe par l'index sur le numéro (idx_tl_cardnum), pas par celui du statut
+  const rows = await dbAll(`SELECT id, source, card_name, card_number, title, price, url, image, bid_count, end_time, last_seen, checked_at, condition
+                            FROM tracked_listings WHERE +status = 'active' AND +price > 0
+                            AND lower(ltrim(trim(substr(card_number, 1, instr(card_number || '/', '/') - 1)), '0')) = ?`, [num]);
+  const seg = variant ? (VARIANT_CHOICES.includes(variant) ? variant : goalVariantSegment(variant)) : null;
+  const nonHolo = c.nonHolo ?? isNonHoloCatalogCard(c.set_id, c.card_number);
+  const fresh = Date.now() - LISTING_FRESH_MS;
+  return rows.filter(r => sameCard(r.card_name, r.card_number, c.card_name, c.card_number) && !detectGrade(r.title || '')
+    && isUsableSale(r.title || '') && !OVERSIZE_RE.test(r.title || '')
+    && Math.max(r.last_seen || 0, r.checked_at || 0) >= fresh
+    && (!seg || listingVariant(r.title || '', { nonHolo }) === seg));
+}
+// GET /api/goals/:id/deals → annonces en cours des cartes manquantes, en % de leur valeur
+app.get('/api/goals/:id/deals', requireAdmin, async (req, res) => {
+  try {
+    const goal = await dbGet('SELECT id FROM goals WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
+    if (!goal) return res.json({ success: false, error: 'Objectif introuvable' });
+    const out = await goalDeals(goal.id);
+    res.json({ success: true, listings: out.slice(0, 300), total: out.length });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+async function goalDeals(goalId) {
+    const { items, cat, cards } = await goalPrices(goalId);
+    const byId = new Map(items.map(i => [i.id, i]));
+    const out = [];
+    for (const gc of cards) {
+      const it = byId.get(gc.id), c = cat.get(gc.id);
+      if (!c || it.obtained) continue;
+      await yieldLoop();
+      for (const l of await activeListingsForCard(c, gc.variant)) {
+        out.push({ goalCardId: gc.id, card: it.catalog, variant: gc.variant, value: it.value || null, kind: it.kind || null,
+          source: l.source, auction: !!l.end_time, title: l.title, price: l.price, url: l.url, image: l.image,
+          bids: l.bid_count, endTime: l.end_time, lastSeen: Math.max(l.last_seen || 0, l.checked_at || 0) || null, condition: l.condition,
+          pct: it.value ? Math.round(l.price / it.value * 100) : null,
+          // Même règle que le verdict Vinted : moins de 25 % de la cote = prix suspect (autre carte, lot, faux…)
+          suspect: !!(it.value && l.price < 0.25 * it.value) });
+      }
+    }
+    // Les moins chères par rapport à la cote d'abord (prix suspects à la fin) ; sans cote : par prix
+    out.sort((a, b) => (a.suspect - b.suspect) || (a.pct ?? 1e9) - (b.pct ?? 1e9) || a.price - b.price);
+    return out;
+}
+// GET /api/goals-summary → pour l'Accueil : reste à acheter et bonnes affaires par objectif (cache 30 min)
+let _goalsSummary = null; // { at, data }
+app.get('/api/goals-summary', requireAdmin, async (req, res) => {
+  try {
+    if (_goalsSummary && _goalsSummary.user === req.session.userId && Date.now() - _goalsSummary.at < 30 * 60_000) return res.json(_goalsSummary.data);
+    const goals = await dbAll('SELECT id, name FROM goals WHERE user_id = ? ORDER BY created_at DESC', [req.session.userId]);
+    const out = [];
+    for (const g of goals) {
+      const { totals } = await goalPrices(g.id);
+      const deals = totals.missing ? (await goalDeals(g.id)).filter(d => !d.suspect && d.pct != null && d.pct <= 85) : [];
+      out.push({ id: g.id, name: g.name, totals, deals: deals.length, best: deals[0] || null });
+    }
+    const data = { success: true, goals: out };
+    _goalsSummary = { at: Date.now(), user: req.session.userId, data };
+    res.json(data);
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+
 app.post('/api/goals/:id/cards', requireAdmin, async (req, res) => {
+  _goalsSummary = null;
   const { cards } = req.body;
   if (!Array.isArray(cards) || cards.length === 0) return res.json({ success: false, error: 'Aucune carte' });
   try {
@@ -7650,6 +7837,7 @@ app.post('/api/goals/:id/cards', requireAdmin, async (req, res) => {
 });
 
 app.delete('/api/goals/:id/cards/:cardId', requireAdmin, async (req, res) => {
+  _goalsSummary = null;
   try {
     const goal = await dbGet('SELECT id FROM goals WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
     if (!goal) return res.json({ success: false, error: 'Objectif introuvable' });
@@ -7665,6 +7853,7 @@ app.delete('/api/goals/:id/cards/:cardId', requireAdmin, async (req, res) => {
 });
 
 app.patch('/api/goals/:id/cards/:cardId', requireAdmin, async (req, res) => {
+  _goalsSummary = null;
   try {
     const goal = await dbGet('SELECT id FROM goals WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
     if (!goal) return res.json({ success: false, error: 'Objectif introuvable' });
