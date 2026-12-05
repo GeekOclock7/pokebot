@@ -516,6 +516,8 @@ function navTabsHtml(idle) {
       ${tab('prix', idle ? 'main' : 'analyse', 'Analyser', '', 'active')}
       <button class="tab-btn" data-sec="accueil" data-tab="accueil" onclick="switchTab('${p}accueil',this);loadAccueil()">Accueil</button>
       <button class="tab-btn" data-sec="prix" data-tab="cotes" onclick="openCotesCatalogue(this)">Cotes et catalogue</button>
+      ${tab('prix', 'marche', 'Marché', 'loadMarketTab', 'tab-btn-admin')}
+      ${tab('prix', 'lot', 'Calculateur de lot', 'loadLotTab', 'tab-btn-admin')}
       <button class="tab-btn" data-sec="prix" data-tab="analyses" onclick="openMesAnalyses(null,this)">Mes analyses</button>
       ${tab('veille', 'suivi', 'Cartes suivies', 'loadTracking', 'tab-btn-admin')}
       ${tab('veille', 'detected', 'Ventes détectées', 'loadDetectedTab', 'tab-btn-admin')}
@@ -525,7 +527,7 @@ function navTabsHtml(idle) {
       ${tab('veille', 'radar', 'Radar restock', 'loadRadarTab', 'tab-btn-admin')}
       ${tab('veille', 'taches', 'Analyses programmées', 'loadTasks', 'tab-btn-admin')}
       ${tab('collection', 'goals', 'Objectifs', 'loadGoals', 'tab-btn-admin')}
-      ${tab('collection', 'tableau', 'Mes tableaux', 'loadSheetTab', 'tab-btn-admin')}
+      ${tab('collection', 'stock', 'Mon stock', 'loadStockTab', 'tab-btn-admin')}
       ${tab('collection', 'ventes', 'Mes ventes', 'loadVentesTab', 'tab-btn-admin')}
       ${set('sante', 'Santé des tâches', 'openHealthPanel()')}
       ${set('serveur', 'Serveur', 'openServerPanel()')}
@@ -555,6 +557,15 @@ function cataloguePaneHtml(idle) {
     </div>
     <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}cotes">
       <div id="cotesContent"><div class="no-res">Chargement…</div></div>
+    </div>
+    <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}lot">
+      <div id="lotContent"><div class="no-res">Chargement…</div></div>
+    </div>
+    <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}marche">
+      <div id="marketContent"><div class="no-res">Chargement…</div></div>
+    </div>
+    <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}stock">
+      <div id="stockContent"><div class="no-res">Chargement…</div></div>
     </div>
     <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}tableau">
       <div id="sheetContent"><div class="no-res">Chargement…</div></div>

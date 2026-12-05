@@ -3,7 +3,7 @@
      accueil     Accueil (tableau de bord, accueil.js)
      prix        « Cartes » : Analyser, Cotes et catalogue, Mes analyses (Historique + Base de données)
      veille      Cartes suivies, Ventes détectées, Cotes à vérifier, Alertes Vinted, Radar restock, Analyses programmées
-     collection  « Mes cartes » : Objectifs, Mes tableaux, Mes ventes
+     collection  « Mes cartes » : Objectifs, Mon stock (remplace Mes tableaux, 5 déc. 2026), Mes ventes
      reglages    menu du compte > Réglages : Santé des tâches, Serveur, Comptes, Discord
    Les identifiants internes « prix » et « collection » sont gardés (CSS, préférences enregistrées).
    Chaque onglet (.tab-btn) porte data-sec ; la section active est posée sur <body data-sec="…">

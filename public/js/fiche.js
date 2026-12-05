@@ -52,6 +52,12 @@ async function openCardSheet(c) {
           <select id="sheetVwPct" aria-label="Prix max">${[60, 70, 80, 90].map(p => `<option value="${p}"${p === 80 ? ' selected' : ''}>${p} % de la cote</option>`).join('')}</select>
           <button class="btn-ghost" onclick="sheetVintedWatch()">Alerte Vinted</button>
         </div>` : ''}
+        ${c.setId ? `<div class="sheet-actions">
+          <button class="btn-ghost" onclick="sheetTrack()">Suivre la cote</button>
+          <button class="btn-ghost" onclick="sheetAddStock()">Ajouter au stock</button>
+          <button class="btn-ghost" onclick="sheetGoalPicker()">Ajouter à un objectif</button>
+        </div><div id="sheetGoalPick"></div>` : ''}
+        <div class="ct-sub" id="sheetLiquidity" style="margin-top:8px"></div>
       </div>
     </div>
     ${ind}
@@ -73,6 +79,7 @@ async function openCardSheet(c) {
   if (typeof loadCoteCharts === 'function') loadCoteCharts(ov);
   ctLoadListings(c);
   sheetLoadSales(c);
+  sheetLoadLiquidity(c);
 }
 
 // Annonces suivies d'une carte (table tracked_listings, même source que l'Historique de ventes)
@@ -197,4 +204,50 @@ async function sheetVintedWatch() {
     .then(r => r.json()).catch(() => ({}));
   if (r.success) toast(`✓ Alerte Vinted créée : sous ${ctEur(r.maxPrice)}${r.kind === 'indicatif' ? ' (cote indicative)' : ''}`);
   else toast(r.error || 'Erreur', 'err');
+}
+
+// Liquidité : ventes sur 30 / 90 j et délai médian mise en ligne → vente (annonces suivies)
+async function sheetLoadLiquidity(c) {
+  const d = await fetch(`/api/prices/liquidity?name=${encodeURIComponent(c.name)}&number=${encodeURIComponent(c.number)}`, { credentials: 'include' }).then(r => r.json()).catch(() => ({}));
+  const el = document.getElementById('sheetLiquidity');
+  if (!el || _sheetCard !== c || !d.success) return;
+  const parts = [`${d.sales30} vente${d.sales30 > 1 ? 's' : ''} sur 30 j, ${d.sales90} sur 90 j`];
+  if (d.sellDays != null) parts.push(`une annonce suivie part en ${String(d.sellDays).replace('.', ',')} j en médiane (${d.sellDaysCount} annonce${d.sellDaysCount > 1 ? 's' : ''} vendue${d.sellDaysCount > 1 ? 's' : ''}, au moins ce délai)`);
+  el.textContent = 'Liquidité : ' + parts.join(' · ');
+}
+function sheetVariant() { return document.getElementById('sheetVwVariant')?.value || 'Normale'; }
+async function sheetTrack() {
+  const c = _sheetCard; if (!c) return;
+  const r = await fetch('/api/tracking', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cardName: c.name, cardNumber: c.number, variant: sheetVariant() }) }).then(r => r.json()).catch(() => ({}));
+  toast(r.success ? '✓ Carte suivie (Veille > Cartes suivies)' : (r.error || 'Erreur'), r.success ? undefined : 'err');
+}
+async function sheetAddStock() {
+  const c = _sheetCard; if (!c) return;
+  const r = await fetch('/api/stock', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ setId: c.setId, number: c.number, variant: sheetVariant() }) }).then(r => r.json()).catch(() => ({}));
+  if (r.success) { toast('✓ Ajoutée à Mon stock (prix d\'achat à compléter)'); if (typeof _stock !== 'undefined') _stock.totals = null; }
+  else toast(r.error || 'Erreur', 'err');
+}
+async function sheetGoalPicker() {
+  const el = document.getElementById('sheetGoalPick');
+  if (!el) return;
+  if (el.innerHTML) { el.innerHTML = ''; return; }
+  const d = await fetch('/api/goals', { credentials: 'include' }).then(r => r.json()).catch(() => ({ goals: [] }));
+  const goals = d.goals || [];
+  el.innerHTML = goals.length ? `<div class="sheet-actions"><select id="sheetGoalSel">${goals.map(g => `<option value="${g.id}">${escHtml(g.name)}</option>`).join('')}</select>
+    <button class="btn-primary" onclick="sheetAddGoal()">Ajouter</button></div>` : '<div class="ct-sub">Aucun objectif : crée-en un dans Mes cartes > Objectifs.</div>';
+}
+async function sheetAddGoal() {
+  const c = _sheetCard; if (!c) return;
+  const gid = document.getElementById('sheetGoalSel')?.value;
+  const v = sheetVariant();
+  const local = String(c.number).split('/')[0];
+  const variant = v === 'Reverse' ? 'Reverse' : v === '1re édition' ? '1st Edition' : 'Normal';
+  const img = ctImageFor(c.setId, c.number);
+  const r = await fetch(`/api/goals/${gid}/cards`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cards: [{ id: `${c.setId}-${local}`, name: c.name, number: c.number, series: c.setName || '', image: img ? img.replace('/low.webp', '/high.webp') : '', variant }] }) })
+    .then(r => r.json()).catch(() => ({}));
+  if (r.success && r.added) { toast('✓ Ajoutée à l\'objectif'); document.getElementById('sheetGoalPick').innerHTML = ''; }
+  else toast(r.success ? 'Déjà dans cet objectif' : (r.error || 'Erreur'), r.success ? undefined : 'err');
 }

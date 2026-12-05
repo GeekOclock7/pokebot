@@ -130,7 +130,7 @@ async function openGoal(id) {
   _goalCards = res.cards || [];
   _goalSnapshots = res.snapshots || [];
   _goalFilter = 'all';
-  _goalPrices = null; _goalDeals = null; _goalView = 'cards';
+  _goalPrices = null; _goalDeals = null; _goalView = 'cards'; _goalStockOffer = null;
   renderGoalDetail();
   loadGoalPrices(id);
 }
@@ -237,6 +237,8 @@ function renderGoalDetail() {
       <button class="goal-filter-btn ${_goalView==='cards'?'active':''}" onclick="setGoalView('cards')">Cartes</button>
       <button class="goal-filter-btn ${_goalView==='deals'?'active':''}" onclick="setGoalView('deals')">Annonces des cartes manquantes</button>
     </div>
+    ${_goalStockOffer ? `<div class="goal-stock-offer"><span>${escHtml(_goalStockOffer.name)} obtenue. L'ajouter à Mon stock ?</span>
+      <button class="btn-primary" onclick="goalAddToStock()">Ajouter</button><button class="btn-ghost" onclick="_goalStockOffer=null;renderGoalDetail()">Non merci</button></div>` : ''}
     ${_goalView === 'deals' ? `<div class="goal-vw-row"><button class="btn-ghost" onclick="goalVintedWatches()">Surveiller sur Vinted les 10 moins chères</button><span class="ct-sub">Une alerte par carte manquante cotée à 3 € ou plus, prix max à 80 % de la cote, recalculé chaque nuit (20 alertes actives au plus)</span></div>` + goalDealsHtml() : `<div class="goal-actions-row">
       <div class="goal-filters">
         <button class="goal-filter-btn ${_goalFilter==='all'?'active':''}" onclick="setGoalFilter('all')">Toutes (${total})</button>
@@ -327,6 +329,8 @@ async function toggleCard(cardId, variant, obtained) {
   }).then(r => r.json()).catch(() => {});
   const card = _goalCards.find(c => c.card_id === cardId && (c.variant || 'Normal') === variant);
   if (card) { card.obtained = obtained; card.obtained_at = obtained ? Date.now() : null; }
+  // Carte obtenue : proposer de l'ajouter à Mon stock (prix d'achat à compléter là-bas)
+  _goalStockOffer = obtained && card ? { id: card.id, name: card.card_name } : null;
   const total = _goalCards.length;
   const obt = _goalCards.filter(c => c.obtained).length;
   _goalSnapshots.push({ percent: Math.round(obt/total*100), obtained: obt, total, created_at: Date.now() });
@@ -662,4 +666,15 @@ async function goalVintedWatches() {
   const n = r.created?.length || 0;
   if (n) toast(`✓ ${n} alerte${n > 1 ? 's' : ''} Vinted créée${n > 1 ? 's' : ''}${r.skipped ? `, ${r.skipped} déjà surveillée${r.skipped > 1 ? 's' : ''}` : ''}${r.error ? ' · ' + r.error : ''}`);
   else toast(r.error || (r.skipped ? 'Ces cartes sont déjà surveillées' : 'Aucune carte manquante avec une cote'), r.error ? 'err' : undefined);
+}
+
+let _goalStockOffer = null;
+async function goalAddToStock() {
+  const o = _goalStockOffer;
+  if (!o) return;
+  _goalStockOffer = null;
+  renderGoalDetail();
+  const r = await fetch('/api/stock', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ goalCardId: o.id }) })
+    .then(r => r.json()).catch(() => ({}));
+  toast(r.success ? '✓ Ajoutée à Mon stock (prix d\'achat à compléter dans Mon stock)' : (r.error || 'Erreur'), r.success ? undefined : 'err');
 }

@@ -1437,3 +1437,54 @@ body[data-role="user"] .anal-seg,body[data-role="guest"] .anal-seg{display:none}
 .sheet-vw{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
 .sheet-vw select{max-width:170px}
 .goal-vw-row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:12px}
+/* Mes cartes > Mon stock */
+.stock-kpis{margin-bottom:14px}
+.stock-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.stock-form{max-width:none}
+.stock-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.stock-grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--t3)}
+.stock-inline{margin-top:10px;padding:12px;border:1px solid var(--bd);border-radius:10px}
+.stock-inline .vinted-form-row{grid-column:1/-1}
+.stock-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:10px}
+.stock-pick{display:flex;gap:10px;align-items:center;text-align:left;background:none;border:1px solid var(--bd);border-radius:10px;padding:6px;color:inherit;font:inherit;cursor:pointer}
+.stock-pick:hover{border-color:var(--bd2)}
+.stock-pick img{width:40px;border-radius:3px}
+.stock-chosen{margin-bottom:10px}
+.stock-search{max-width:220px}
+@media (max-width:640px){.stock-search{max-width:none}}
+.stock-list{display:grid}
+.stock-row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:start;padding:10px 0;border-top:1px solid var(--bd)}
+.stock-row>img,.stock-row>.ct-listing-noimg{width:48px;border-radius:4px}
+.stock-val{text-align:right;white-space:nowrap}
+.stock-btns{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:4px;font-size:13px}
+.stock-status{font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--bd2);color:var(--t2)}
+.stock-vendue .stock-status{color:var(--t3)}
+.stock-del{color:var(--red)}
+@media (max-width:640px){
+  .stock-row{grid-template-columns:40px minmax(0,1fr)}
+  .stock-row>img,.stock-row>.ct-listing-noimg{width:40px}
+  .stock-val{grid-column:2;text-align:left}
+}
+.goal-stock-offer{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 12px;margin-bottom:12px;border:1px solid var(--bd2);border-radius:10px}
+.goal-stock-offer span{flex:1 1 220px}
+.sheet-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.sheet-actions select{max-width:220px}
+/* Cartes > Marché */
+.mk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.mk-wide{grid-column:1/-1}
+.mk-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:6px 0;border:0;border-top:1px solid var(--bd);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.mk-row:hover{background:rgba(127,127,127,.06)}
+.mk-row[disabled]{cursor:default}
+.mk-row img,.mk-noimg{width:32px;border-radius:3px}
+.mk-set{grid-template-columns:minmax(0,1fr) auto;cursor:default}
+.mk-name{display:flex;flex-direction:column;min-width:0;font-size:14px}
+.mk-right{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
+@media (max-width:760px){.mk-grid{grid-template-columns:minmax(0,1fr)}}
+/* Cartes > Calculateur de lot */
+.lot-text{width:100%;min-height:150px;font:inherit;font-size:14px}
+.lot-params{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin:6px 0 14px}
+.lot-params label:not(.toggle-row){display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--t3)}
+.lot-params input[type=number]{width:120px}
+.lot-img{width:36px}
+.lot-img img{width:32px;border-radius:3px}
+.lot-table th.ct-r{text-align:right}

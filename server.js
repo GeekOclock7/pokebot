@@ -1384,6 +1384,8 @@ async function refreshAllCardCotes() {
     _cardCotesFullAt = Date.now();
     setTimeout(() => refreshEbayDeals(), 60000);   // bonnes affaires eBay sur les cotes du jour
     setTimeout(() => refreshCoteWatches().catch(e => console.error('alertes Vinted / cote:', e.message)), 90000);
+    _market = null;
+    setTimeout(() => sendMarketAlerts().catch(e => console.error('alertes de variation:', e.message)), 120000);
     console.log(`🧮 Cotes calculées d'avance : ${n} cartes, ${sets.length} séries, en ${Math.round((Date.now() - t0) / 1000)} s`);
   } finally { _cardCotesBusy = false; }
 }
@@ -1493,6 +1495,29 @@ app.get('/api/prices/card', requireAdmin, async (req, res) => {
     if (!card) return res.json({ success: false, error: 'Carte absente du catalogue' });
     // live=1 : recalcul immédiat (après Retirer / Remettre une vente dans la fiche)
     res.json({ success: true, card: (req.query.live ? await pricesForCards([card]) : await cardCotesFor([card]))[0] });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// GET /api/prices/liquidity?name=&number= → fiche carte (C2) : ventes par mois et délai moyen entre
+// la mise en ligne d'une annonce suivie et sa vente (tracked_listings, déjà en base)
+app.get('/api/prices/liquidity', requireAdmin, async (req, res) => {
+  const name = String(req.query.name || '').slice(0, 200), number = String(req.query.number || '').slice(0, 30);
+  if (!name) return res.json({ success: false, error: 'name requis' });
+  try {
+    const data = await pricesSoldRows();
+    const subset = number ? (data.byNum.get(pricesNumKey(number)) || []) : [];
+    const { rows } = subset.length ? await coteRowsFor(subset, name, number, { french: true }) : { rows: [] };
+    const now = Date.now();
+    const ats = rows.map(r => parseSoldDate(r.sold_date, r.created_at)).filter(Boolean);
+    const k = pricesNumKey(number);
+    const sold = k ? (await dbAll(`SELECT card_name, card_number, title, first_seen, sold_at FROM tracked_listings
+                                  WHERE +status = 'sold' AND sold_at > ? AND first_seen > 0
+                                  AND lower(ltrim(trim(substr(card_number, 1, instr(card_number || '/', '/') - 1)), '0')) = ?`, [now - 180 * 86400000, k]))
+      .filter(r => sameCard(r.card_name, r.card_number, name, number) && !detectGrade(r.title || '')) : [];
+    // Annonce déjà en ligne au premier passage du Pi : le délai réel est plus long (minimum)
+    const days = sold.map(r => (r.sold_at - r.first_seen) / 86400000).filter(d => d >= 0).sort((a, b) => a - b);
+    res.json({ success: true,
+      sales30: ats.filter(t => t > now - 30 * 86400000).length, sales90: ats.filter(t => t > now - 90 * 86400000).length,
+      sellDays: days.length ? Math.round(days[Math.floor((days.length - 1) / 2)] * 10) / 10 : null, sellDaysCount: days.length });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
 // ── COTES À VÉRIFIER (5 déc. 2026) ──────────────────────────────────────────────────────────
@@ -8067,6 +8092,351 @@ app.get('/api/ebay-deals', requireAdmin, async (req, res) => {
       variants: [...new Set(live.map(d => d.segment))].sort(), list: list.slice(0, 400) });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
+// ── MON STOCK : ACHATS, VENTES ET BÉNÉFICE (C1, 5 déc. 2026) ──────────────────────────────────
+// Une ligne = une carte du catalogue (ou saisie libre) + variante, état, quantité, prix et date
+// d'achat, statut En collection / En vente / Vendue. À la vente : prix, plateforme, frais, port,
+// marge nette, délai de vente. Valeur à la cote lue dans les cotes calculées d'avance ; une carte
+// sans cote n'est jamais mêlée au total (comptée à part, ou à sa valeur saisie à la main).
+// Frais de vente par défaut à 0 : Vinted ne prend rien au vendeur, eBay.fr non plus pour un
+// particulier depuis le 1er sept. 2026 (frais payés par l'acheteur). Modifiable ligne par ligne.
+db.run(`CREATE TABLE IF NOT EXISTS stock_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  set_id TEXT, set_name TEXT,
+  card_name TEXT NOT NULL, card_number TEXT DEFAULT '',
+  variant TEXT DEFAULT 'Normale', condition TEXT DEFAULT 'top',
+  qty INTEGER DEFAULT 1,
+  buy_price REAL, buy_date TEXT, buy_source TEXT,
+  status TEXT DEFAULT 'collection',
+  listed_date TEXT,
+  sell_price REAL, sell_date TEXT, sell_platform TEXT, sell_fees REAL, sell_shipping REAL,
+  manual_value REAL, note TEXT, goal_card_id INTEGER,
+  created_at INTEGER, updated_at INTEGER
+)`, () => db.run('CREATE INDEX IF NOT EXISTS idx_stock_user ON stock_items(user_id)', () => {}));
+const STOCK_STATUS = ['collection', 'vente', 'vendue'];
+const STOCK_CONDITIONS = ['top', 'low'];   // top = NM / M / E (cote normale) ; low = abîmée (cote « Abîmées »)
+const numOrNull = v => (v === '' || v == null || isNaN(parseFloat(v))) ? null : Math.round(parseFloat(v) * 100) / 100;
+const dateOrNull = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null;
+const today = () => new Date().toISOString().slice(0, 10);
+function stockFields(b, cur = {}) {
+  const f = {};
+  const set = (k, v) => { if (v !== undefined) f[k] = v; };
+  if (b.variant !== undefined) set('variant', VARIANT_CHOICES.includes(b.variant) ? b.variant : 'Normale');
+  if (b.condition !== undefined) set('condition', STOCK_CONDITIONS.includes(b.condition) ? b.condition : 'top');
+  if (b.qty !== undefined) set('qty', Math.min(999, Math.max(1, parseInt(b.qty, 10) || 1)));
+  if (b.buyPrice !== undefined) set('buy_price', numOrNull(b.buyPrice));
+  if (b.buyDate !== undefined) set('buy_date', dateOrNull(b.buyDate));
+  if (b.buySource !== undefined) set('buy_source', String(b.buySource || '').slice(0, 60) || null);
+  if (b.manualValue !== undefined) set('manual_value', numOrNull(b.manualValue));
+  if (b.note !== undefined) set('note', String(b.note || '').slice(0, 300) || null);
+  if (b.status !== undefined && STOCK_STATUS.includes(b.status)) {
+    set('status', b.status);
+    if (b.status === 'vente' && !cur.listed_date) set('listed_date', today());
+    if (b.status === 'vendue' && !(b.sellDate || cur.sell_date)) set('sell_date', today());
+  }
+  if (b.listedDate !== undefined) set('listed_date', dateOrNull(b.listedDate));
+  if (b.sellPrice !== undefined) set('sell_price', numOrNull(b.sellPrice));
+  if (b.sellDate !== undefined) set('sell_date', dateOrNull(b.sellDate));
+  if (b.sellPlatform !== undefined) set('sell_platform', ['vinted', 'ebay', 'cardmarket', 'main propre', 'autre'].includes(b.sellPlatform) ? b.sellPlatform : null);
+  if (b.sellFees !== undefined) set('sell_fees', numOrNull(b.sellFees));
+  if (b.sellShipping !== undefined) set('sell_shipping', numOrNull(b.sellShipping));
+  return f;
+}
+// Cote unitaire d'une ligne du stock : variante, puis « Abîmées » pour une carte abîmée
+async function stockValues(items) {
+  const cardOf = it => ({ card_name: it.card_name, card_number: it.card_number, set_id: it.set_id, set_name: it.set_name });
+  const withSet = items.filter(it => it.set_id);
+  const cotes = await cardCotesFor(withSet.map(cardOf));
+  const out = new Map();
+  withSet.forEach((it, i) => {
+    const k = cotes[i];
+    if (!k) return;
+    const seg = it.variant && it.variant !== 'Normale' ? it.variant : it.condition === 'low' ? 'Abîmées' : 'Normale';
+    const s = seg === 'Normale' ? k.price : k.variants?.[seg];
+    if (s) out.set(it.id, { value: s.median, kind: 'ventes', confidence: s.confidence, count: s.count });
+    else if (seg === 'Normale' && k.indicative) out.set(it.id, { value: k.indicative.value, kind: 'indicatif' });
+  });
+  return out;
+}
+const dayDiff = (a, b) => (a && b) ? Math.round((Date.parse(b) - Date.parse(a)) / 86400000) : null;
+function stockRow(it, v) {
+  const qty = it.qty || 1;
+  const buyTotal = it.buy_price != null ? Math.round(it.buy_price * qty * 100) / 100 : null;
+  const row = { id: it.id, setId: it.set_id, setName: it.set_name, name: it.card_name, number: it.card_number, variant: it.variant,
+    condition: it.condition, qty, buyPrice: it.buy_price, buyTotal, buyDate: it.buy_date, buySource: it.buy_source, status: it.status,
+    listedDate: it.listed_date, manualValue: it.manual_value, note: it.note, goalCardId: it.goal_card_id,
+    cote: v || null, value: v ? Math.round(v.value * qty * 100) / 100 : null };
+  if (it.status === 'vendue') {
+    row.sellPrice = it.sell_price; row.sellDate = it.sell_date; row.sellPlatform = it.sell_platform;
+    row.sellFees = it.sell_fees; row.sellShipping = it.sell_shipping;
+    if (it.sell_price != null) row.net = Math.round((it.sell_price - (it.sell_fees || 0) - (it.sell_shipping || 0)) * 100) / 100;
+    if (row.net != null && buyTotal != null) row.margin = Math.round((row.net - buyTotal) * 100) / 100;
+    row.daysToSell = dayDiff(it.listed_date, it.sell_date);
+    row.daysHeld = dayDiff(it.buy_date, it.sell_date);
+  }
+  return row;
+}
+function stockTotals(rows) {
+  const sum = xs => Math.round(xs.reduce((a, x) => a + (x || 0), 0) * 100) / 100;
+  const held = rows.filter(r => r.status !== 'vendue');
+  const sold = rows.filter(r => r.status === 'vendue');
+  const priced = held.filter(r => r.value != null && r.cote.kind === 'ventes');
+  const indic = held.filter(r => r.value != null && r.cote.kind === 'indicatif');
+  const manual = held.filter(r => r.value == null && r.manualValue != null);
+  const unpriced = held.filter(r => r.value == null && r.manualValue == null);
+  const latent = priced.filter(r => r.buyTotal != null);
+  const delays = sold.map(r => r.daysToSell).filter(d => d != null && d >= 0);
+  return {
+    held: sum(held.map(r => r.qty)), sold: sum(sold.map(r => r.qty)),
+    value: sum(priced.map(r => r.value)), valueCount: priced.length,
+    indicative: sum(indic.map(r => r.value)), indicativeCount: indic.length,
+    manual: sum(manual.map(r => r.manualValue * r.qty)), manualCount: manual.length,
+    unpriced: unpriced.length,
+    buyHeld: sum(held.map(r => r.buyTotal)), buyMissing: held.filter(r => r.buyTotal == null).length,
+    latent: sum(latent.map(r => r.value - r.buyTotal)), latentCount: latent.length,
+    revenue: sum(sold.map(r => r.net)), realized: sum(sold.filter(r => r.margin != null).map(r => r.margin)),
+    realizedCount: sold.filter(r => r.margin != null).length,
+    avgDaysToSell: delays.length ? Math.round(delays.reduce((a, d) => a + d, 0) / delays.length) : null,
+  };
+}
+app.get('/api/stock', requireAdmin, async (req, res) => {
+  try {
+    const items = await dbAll('SELECT * FROM stock_items WHERE user_id = ? ORDER BY COALESCE(updated_at, created_at) DESC', [req.session.userId]);
+    const vals = await stockValues(items);
+    const rows = items.map(it => stockRow(it, vals.get(it.id)));
+    res.json({ success: true, items: rows, totals: stockTotals(rows) });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// Recherche dans le catalogue pour l'ajout (même lecture que /cote sur Discord)
+app.get('/api/stock/search', requireAdmin, async (req, res) => {
+  try {
+    const cards = (await findCatalogCards(String(req.query.q || '').slice(0, 100))).slice(0, 12);
+    res.json({ success: true, cards: cards.map(c => ({ setId: c.set_id, setName: c.set_name, name: c.card_name, number: c.card_number })) });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+app.post('/api/stock', requireAdmin, async (req, res) => {
+  try {
+    const b = req.body || {};
+    let card = null;
+    if (b.goalCardId) {
+      // Depuis un Objectif (carte cochée « obtenue ») : carte du catalogue de la carte d'objectif
+      const gc = await dbGet(`SELECT gc.* FROM goal_cards gc JOIN goals g ON g.id = gc.goal_id WHERE gc.id = ? AND g.user_id = ?`, [b.goalCardId, req.session.userId]);
+      if (!gc) return res.json({ success: false, error: "Carte d'objectif introuvable" });
+      const c = (await goalCardsToCatalog([gc])).get(gc.id);
+      card = c ? { set_id: c.set_id, set_name: c.set_name, card_name: c.card_name, card_number: c.card_number }
+               : { set_id: null, set_name: gc.card_series || null, card_name: gc.card_name || gc.card_id, card_number: gc.card_number || '' };
+      if (b.variant === undefined) b.variant = watchSegment(gc.variant || 'Normale');
+    } else if (b.setId) {
+      const c = await dbGet('SELECT card_name, card_number, set_id, set_name FROM auto_series_cards WHERE set_id = ? AND card_number = ?', [String(b.setId).slice(0, 30), String(b.number || '').slice(0, 30)]);
+      if (!c) return res.json({ success: false, error: 'Carte absente du catalogue' });
+      card = c;
+    } else {
+      if (!b.name) return res.json({ success: false, error: 'Nom de la carte requis' });
+      card = { set_id: null, set_name: String(b.setName || '').slice(0, 80) || null, card_name: String(b.name).slice(0, 150), card_number: String(b.number || '').slice(0, 30) };
+    }
+    const f = stockFields({ status: 'collection', ...b });
+    if (!f.buy_date && b.buyDate === undefined) f.buy_date = today();
+    const now = Date.now();
+    const cols = ['user_id', 'set_id', 'set_name', 'card_name', 'card_number', 'goal_card_id', 'created_at', 'updated_at', ...Object.keys(f)];
+    const vals = [req.session.userId, card.set_id, card.set_name, card.card_name, card.card_number, b.goalCardId || null, now, now, ...Object.values(f)];
+    const r = await dbRun(`INSERT INTO stock_items (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, vals);
+    res.json({ success: true, id: r.lastID });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+app.patch('/api/stock/:id', requireAdmin, async (req, res) => {
+  try {
+    const cur = await dbGet('SELECT * FROM stock_items WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
+    if (!cur) return res.json({ success: false, error: 'Introuvable' });
+    const f = stockFields(req.body || {}, cur);
+    if (!Object.keys(f).length) return res.json({ success: true });
+    f.updated_at = Date.now();
+    await dbRun(`UPDATE stock_items SET ${Object.keys(f).map(k => k + ' = ?').join(', ')} WHERE id = ?`, [...Object.values(f), cur.id]);
+    res.json({ success: true });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+app.delete('/api/stock/:id', requireAdmin, async (req, res) => {
+  try {
+    const r = await dbRun('DELETE FROM stock_items WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
+    res.json({ success: r.changes > 0 });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// Export CSV (séparateur « ; », virgule décimale : s'ouvre tel quel dans Excel en français)
+app.get('/api/stock.csv', requireAdmin, async (req, res) => {
+  try {
+    const items = await dbAll('SELECT * FROM stock_items WHERE user_id = ? ORDER BY created_at', [req.session.userId]);
+    const vals = await stockValues(items);
+    const rows = items.map(it => stockRow(it, vals.get(it.id)));
+    const n = x => x == null ? '' : String(x).replace('.', ',');
+    const cell = x => { const t = String(x ?? ''); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    const head = ['Carte', 'Numéro', 'Série', 'Variante', 'État', 'Quantité', "Prix d'achat unitaire", "Date d'achat", 'Source', 'Statut',
+      'Cote unitaire', 'Type de cote', 'Valeur à la cote', 'Valeur saisie', 'Mise en vente', 'Prix de vente', 'Date de vente', 'Plateforme', 'Frais', 'Port', 'Net', 'Marge', 'Jours pour vendre', 'Note'];
+    const lines = rows.map(r => [r.name, r.number, r.setName, r.variant, r.condition === 'low' ? 'Abîmée' : 'NM / M / E', r.qty, n(r.buyPrice), r.buyDate, r.buySource,
+      { collection: 'En collection', vente: 'En vente', vendue: 'Vendue' }[r.status], n(r.cote?.value), r.cote?.kind || '', n(r.value), n(r.manualValue), r.listedDate,
+      n(r.sellPrice), r.sellDate, r.sellPlatform, n(r.sellFees), n(r.sellShipping), n(r.net), n(r.margin), r.daysToSell ?? '', r.note].map(cell).join(';'));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="mon-stock-${today()}.csv"`);
+    res.send('﻿' + [head.join(';'), ...lines].join('\r\n'));
+  } catch (e) { res.status(500).send(publicError(e)); }
+});
+// ── CALCULATEUR DE LOT (C4, 5 déc. 2026) ───────────────────────────────────────────────────────
+// Liste collée, une carte par ligne (« 2x Noctali 10/90 reverse », « Pikachu ex 149 abîmée ») :
+// carte du catalogue, variante, état, quantité, puis valeur à la cote (ventes, sinon indicatif).
+// Lecture seule des cotes calculées d'avance, 200 lignes au plus.
+const LOT_VARIANT_WORDS = [
+  [/\breverse\s+master\s*ball\b/i, 'Reverse Master Ball'], [/\breverse\s+pok[ée]\s*ball\b/i, 'Reverse Poké Ball'],
+  [/\b(reverse|rev)\b/i, 'Reverse'], [/\b(1re|1ere|1ère|premi[eè]re)\s*[ée]d(ition)?\b|\b(ed1|1st\s*edition|first\s*edition)\b/i, '1re édition'],
+  [/\bnon[\s-]?holo\b/i, 'Non holo'], [/\bholo\s*cosmos\b/i, 'Holo Cosmos'], [/\btampon(n[ée]e)?\b|\bstamp(ed)?\b/i, 'Tampon'],
+];
+function parseLotLine(line) {
+  let t = String(line || '').replace(/[•\-–*]\s*/, ' ').trim();
+  let qty = 1;
+  const q = t.match(/^(\d{1,3})\s*[x×]\s*|\s+[x×]\s*(\d{1,3})$/i);
+  if (q) { qty = parseInt(q[1] || q[2], 10); t = t.replace(q[0], ' ').trim(); }
+  let variant = 'Normale';
+  for (const [re, v] of LOT_VARIANT_WORDS) if (re.test(t)) { variant = v; t = t.replace(re, ' '); break; }
+  let condition = 'top';
+  if (/\b(ab[iî]m[ée]e?s?|played|pli[ée]e?|mauvais\s+[ée]tat)\b/i.test(t)) { condition = 'low'; t = t.replace(/\b(ab[iî]m[ée]e?s?|played|pli[ée]e?|mauvais\s+[ée]tat)\b/ig, ' '); }
+  return { qty: Math.min(99, Math.max(1, qty)), variant, condition, query: t.replace(/\s+/g, ' ').trim() };
+}
+app.post('/api/lot', requireAdmin, async (req, res) => {
+  try {
+    const lines = (Array.isArray(req.body.lines) ? req.body.lines : String(req.body.text || '').split(/\r?\n/))
+      .map(l => String(l).slice(0, 150)).filter(l => l.trim()).slice(0, 200);
+    const items = [];
+    for (const raw of lines) {
+      await yieldLoop();
+      const p = parseLotLine(raw);
+      const cards = p.query ? await findCatalogCards(p.query) : [];
+      const c = cards[0];
+      const it = { line: raw, ...p, matches: cards.length };
+      if (c) {
+        it.card = { setId: c.set_id, setName: c.set_name, name: c.card_name, number: c.card_number };
+        const seg = p.variant !== 'Normale' ? p.variant : p.condition === 'low' ? 'Abîmées' : 'Normale';
+        const [k] = await cardCotesFor([c]);
+        const st = seg === 'Normale' ? k?.price : k?.variants?.[seg];
+        let v = st ? { value: st.median, kind: 'ventes', confidence: st.confidence, count: st.count } : null;
+        if (!v && seg === 'Normale' && k?.indicative) v = { value: k.indicative.value, kind: 'indicatif' };
+        if (!v && p.variant !== 'Normale') { const ind = await variantIndicative(c, p.variant); if (ind) v = { value: ind.value, kind: 'indicatif' }; }
+        // Abîmée sans cote « Abîmées » : pas de valeur plutôt qu'une valeur de carte en bon état
+        if (v) Object.assign(it, v, { total: Math.round(v.value * p.qty * 100) / 100 });
+      }
+      items.push(it);
+    }
+    const sum = xs => Math.round(xs.reduce((a, x) => a + x, 0) * 100) / 100;
+    const sales = items.filter(i => i.kind === 'ventes'), ind = items.filter(i => i.kind === 'indicatif');
+    res.json({ success: true, items, totals: {
+      cards: sum(items.map(i => i.qty)), sales: sum(sales.map(i => i.total)), salesCount: sales.length,
+      indicative: sum(ind.map(i => i.total)), indicativeCount: ind.length,
+      unpriced: items.filter(i => i.card && !i.kind).length, unknown: items.filter(i => !i.card).length } });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// ── PAGE MARCHÉ ET ALERTES DE VARIATION (C3, 5 déc. 2026) ─────────────────────────────────────
+// Lu dans les cotes calculées d'avance et les ventes déjà en base, une fois par heure au plus.
+// Hausses / baisses : cartes à cote fiable (haute ou moyenne, 5 ventes ou plus) seulement.
+// Plus vendues : ventes des 30 derniers jours regroupées par carte. Plus rapides : délai médian
+// entre la mise en ligne d'une annonce suivie et sa vente (au moins 3 ventes en 60 jours).
+const MARKET_MIN_SALES = 5, MARKET_ALERT_PCT = 15, MARKET_ALERT_REPEAT_MS = 7 * 86400000;
+let _market = null; // { at, data }
+async function computeMarket() {
+  const t0 = Date.now();
+  const all = await allCardCotes();
+  const reliable = all.filter(c => c.price && DEAL_RELIABLE.has(c.price.confidence) && c.price.count >= MARKET_MIN_SALES);
+  const pick = (k, dir) => reliable.filter(c => c.price[k] != null && (dir > 0 ? c.price[k] >= 5 : c.price[k] <= -5))
+    .sort((a, b) => dir * (b.price[k] - a.price[k])).slice(0, 15)
+    .map(c => ({ name: c.name, number: c.number, setId: c.setId, setName: c.setName, median: c.price.median, count: c.price.count, confidence: c.price.confidence, trend: c.price[k] }));
+  await yieldLoop();
+  // Plus vendues sur 30 jours : ventes retenues (non écartées) regroupées par numéro + nom
+  const since = Date.now() - 30 * 86400000;
+  const groups = new Map();
+  const data = await pricesSoldRows();
+  for (const r of data.rows) {
+    const at = parseSoldDate(r.sold_date, r.created_at);
+    if (!at || at < since || detectGrade(r.title || '')) continue;
+    const k = pricesNumKey(r.card_number) + '|' + normName(r.card_name);
+    const g = groups.get(k) || groups.set(k, { name: r.card_name, number: r.card_number, n: 0, sum: 0 }).get(k);
+    g.n++; g.sum += r.price || 0;
+  }
+  const byCount = [...groups.values()].sort((a, b) => b.n - a.n);
+  const bySet = new Map();
+  const top = [];
+  for (const g of byCount.slice(0, 300)) {
+    await yieldLoop();
+    const c = await catalogCardFor(null, g.number, g.name);
+    if (top.length < 20) top.push({ name: c?.card_name || g.name, number: c?.card_number || g.number, setId: c?.set_id || null, setName: c?.set_name || '', sales: g.n, avg: Math.round(g.sum / g.n * 100) / 100 });
+    if (c) { const s = bySet.get(c.set_id) || bySet.set(c.set_id, { setId: c.set_id, setName: c.set_name, sales: 0, cards: 0 }).get(c.set_id); s.sales += g.n; s.cards++; }
+  }
+  // Plus rapides : annonces suivies vendues en 60 jours
+  const sold = await dbAll(`SELECT card_name, card_number, title, first_seen, sold_at FROM tracked_listings
+                            WHERE status = 'sold' AND sold_at > ? AND first_seen > 0`, [Date.now() - 60 * 86400000]);
+  const speed = new Map();
+  for (const r of sold) {
+    if (detectGrade(r.title || '')) continue;
+    const d = (r.sold_at - r.first_seen) / 86400000;
+    if (d < 0) continue;
+    const k = pricesNumKey(r.card_number) + '|' + normName(r.card_name);
+    (speed.get(k) || speed.set(k, { name: r.card_name, number: r.card_number, days: [] }).get(k)).days.push(d);
+  }
+  const fastest = [...speed.values()].filter(g => g.days.length >= 3).map(g => {
+    const s = g.days.sort((a, b) => a - b);
+    return { name: g.name, number: g.number, sold: s.length, days: Math.round(s[Math.floor((s.length - 1) / 2)] * 10) / 10 };
+  }).sort((a, b) => a.days - b.days || b.sold - a.sold).slice(0, 20);
+  for (const f of fastest) { const c = await catalogCardFor(null, f.number, f.name); if (c) Object.assign(f, { name: c.card_name, number: c.card_number, setId: c.set_id, setName: c.set_name }); }
+  return {
+    reliable: reliable.length, salesGroups: groups.size,
+    up7: pick('trend7', 1), down7: pick('trend7', -1), up30: pick('trend30', 1), down30: pick('trend30', -1),
+    topCards: top, topSets: [...bySet.values()].sort((a, b) => b.sales - a.sales).slice(0, 15),
+    fastest, ms: Date.now() - t0,
+  };
+}
+app.get('/api/market', requireAdmin, async (req, res) => {
+  try {
+    if (!cardCotesFresh()) return res.json({ success: true, pending: true });
+    if (!_market || Date.now() - _market.at > 3600000 || (req.query.force && Date.now() - _market.at > 60000)) _market = { at: Date.now(), data: await computeMarket() };
+    res.json({ success: true, at: _market.at, ...(_market.data) });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// Alertes de variation : carte suivie ou manquante d'un objectif dont la cote (fiable) a bougé de
+// plus de 15 % sur 7 jours. Message privé Discord au compte renseigné (Alertes Vinted > Ton ID
+// Discord), au plus une fois par carte et par semaine. Après chaque calcul complet des cotes.
+db.run(`CREATE TABLE IF NOT EXISTS market_alerts_sent (card_key TEXT PRIMARY KEY, at INTEGER NOT NULL, trend REAL)`);
+async function sendMarketAlerts() {
+  if (!discordClient || !discordReady) return;
+  const users = await dbAll(`SELECT c.user_id, c.discord_user_id FROM vinted_ping_config c JOIN users u ON u.id = c.user_id WHERE u.role = 'admin'`);
+  for (const u of users) {
+    // Cartes à surveiller : suivies + manquantes des objectifs
+    const wanted = [];
+    for (const t of loadTracking().filter(t => !t.userId || t.userId === u.user_id)) {
+      const c = await catalogCardFor(null, t.cardNumber, t.cardName);
+      if (c) wanted.push({ c, variant: trackingVariant(t), why: 'suivie' });
+    }
+    for (const g of await dbAll('SELECT id, name FROM goals WHERE user_id = ?', [u.user_id])) {
+      const cards = await dbAll('SELECT * FROM goal_cards WHERE goal_id = ? AND obtained = 0', [g.id]);
+      const cat = await goalCardsToCatalog(cards);
+      for (const gc of cards) { const c = cat.get(gc.id); if (c) wanted.push({ c, variant: goalVariantSegment(gc.variant), why: 'objectif ' + g.name }); }
+    }
+    if (!wanted.length) continue;
+    const cotes = await cardCotesFor(wanted.map(w => w.c));
+    const lines = [], seen = new Set();
+    for (let i = 0; i < wanted.length; i++) {
+      const w = wanted[i], k = cotes[i];
+      const s = w.variant === 'Normale' ? k?.price : k?.variants?.[w.variant];
+      if (!s || !DEAL_RELIABLE.has(s.confidence) || s.count < MARKET_MIN_SALES || s.trend7 == null || Math.abs(s.trend7) < MARKET_ALERT_PCT) continue;
+      const key = `${u.user_id}|${cardCoteKey(w.c)}|${w.variant}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const last = await dbGet('SELECT at FROM market_alerts_sent WHERE card_key = ?', [key]);
+      if (last && Date.now() - last.at < MARKET_ALERT_REPEAT_MS) continue;
+      await dbRun('INSERT OR REPLACE INTO market_alerts_sent (card_key, at, trend) VALUES (?,?,?)', [key, Date.now(), s.trend7]);
+      lines.push(`${s.trend7 > 0 ? '📈' : '📉'} **${w.c.card_name} ${w.c.card_number}**${w.variant !== 'Normale' ? ' (' + w.variant + ')' : ''} · ${w.c.set_name} : ${s.trend7 > 0 ? '+' : ''}${String(s.trend7).replace('.', ',')} % sur 7 j, cote ${dEur(s.median)} (${w.why})`);
+    }
+    if (!lines.length) continue;
+    try {
+      const user = await discordClient.users.fetch(u.discord_user_id);
+      await user.send(dCut(`**Cotes qui bougent** (plus de ${MARKET_ALERT_PCT} % sur 7 jours)\n` + lines.join('\n')));
+      console.log(`📈 Alertes de variation : ${lines.length} carte(s) envoyée(s)`);
+    } catch (e) { console.error('alertes de variation:', e.message); }
+  }
+}
 // GET /api/goals-summary → pour l'Accueil : reste à acheter et bonnes affaires par objectif (cache 30 min)
 let _goalsSummary = null; // { at, data }
 app.get('/api/goals-summary', requireAdmin, async (req, res) => {
