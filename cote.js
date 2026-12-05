@@ -148,11 +148,22 @@ function splitNumber(n) {
   const clean = x => (x || '').trim().replace(/^0+(?=\d)/, '');
   return { num: clean(num), total: clean(total) || null };
 }
+// « 6 » contre « 006 » : l'un a un zéro de tête, l'autre non (numéros purement chiffrés)
+function padDiffers(n1, n2) {
+  const raw = n => String(n || '').toLowerCase().split('/')[0].trim();
+  const x = raw(n1), y = raw(n2);
+  if (!/^\d+$/.test(x) || !/^\d+$/.test(y) || x === y) return false;
+  return (x.length > 1 && x[0] === '0') !== (y.length > 1 && y[0] === '0');
+}
 function sameCard(rowName, rowNumber, cardName, cardNumber) {
   const a = splitNumber(rowNumber), b = splitNumber(cardNumber);
   if (b.num) {
     if (a.num !== b.num) return false;
     if (a.total && b.total && a.total !== b.total) return false;
+    // 5 déc. 2026 : même numéro et même total mais écrit « 6 » d'un côté et « 006 » de l'autre,
+    // avec des noms différents = deux séries différentes de même total (Dracaufeu 6/165 Expédition
+    // ≠ Dracaufeu ex 006/165 de 151). Le même nom (« Dracaufeu ex 6/165 » tapé à la main) reste groupé.
+    if (padDiffers(rowNumber, cardNumber) && normName(rowName) !== normName(cardName)) return false;
     // Même numéro : il suffit que le 1er mot du nom concorde (ex: "latias")
     return normName(rowName).split(' ')[0] === normName(cardName).split(' ')[0];
   }

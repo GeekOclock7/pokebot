@@ -915,8 +915,10 @@ function trVariantLine(cote, own = 'Normale') {
 
 // Cote 90 j d'une carte suivie en cases alignées (étape 3 lisibilité, 4 déc. 2026),
 // au lieu d'une ligne de 9-10 px : mêmes valeurs que renderCoteLine.
-function trCoteStrip(s) {
-  if (!s || !s.count) return `<div class="tr-c90"><div class="tr-c90-lab">Cote 90 j : aucune vente enregistrée</div></div>`;
+function trCoteStrip(s, ind) {
+  // 5 déc. 2026 : sans vente, ordre de grandeur d'après les annonces eBay en ligne de la variante suivie
+  const indTxt = ind ? `<small><b>≈ ${fmtEur(ind.value)}</b> indicatif d'après ${ind.asks} annonces eBay en ligne de cette variante (prix médian ${fmtEur(ind.askMedian)}), ordre de grandeur seulement</small>` : '';
+  if (!s || !s.count) return `<div class="tr-c90"><div class="tr-c90-lab" style="grid-column:1/-1">Cote 90 j : aucune vente enregistrée${indTxt}</div></div>`;
   const src = s.sources || {};
   const extra = [src.vinted ? `${src.vinted} Vinted` : '', src.ebaypi ? `${src.ebaypi} eBay relevée${src.ebaypi > 1 ? 's' : ''} par le Pi` : ''].filter(Boolean).join(', ');
   const sub = [extra ? `dont ${extra}` : '', s.enough ? '' : 'pas assez de ventes'].filter(Boolean).join(' · ');
@@ -974,7 +976,7 @@ function renderTrackingCard(item, stats) {
       <button class="acc-btn danger" id="trdel-${item.id}" onclick="deleteTracking(${item.id},this)" title="Supprimer">✕</button>
     </div>
     </div>
-    ${item.cote ? trCoteStrip(item.cote) : ''}
+    ${item.cote ? trCoteStrip(item.cote, item.indicative) : ''}
     ${renderTrackingThresholdBadge(item, stats)}
     ${editing ? renderTrackingEditForm(item) : ''}
   </div>`;

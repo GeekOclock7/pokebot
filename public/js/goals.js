@@ -6,6 +6,11 @@ let _goalCards = [];
 let _goalSnapshots = [];
 let _goalSearchResults = [];
 let _goalFilter = 'all'; // 'all' | 'missing' | 'obtained'
+// 5 déc. 2026 : valeur des cartes (cotes calculées d'avance) et annonces des cartes manquantes
+let _goalPrices = null;   // { byId: Map(goal_card.id → item), totals }
+let _goalSort = 'default'; // 'default' | 'price_asc' | 'price_desc'
+let _goalDeals = null;    // { listings, total } | 'loading'
+let _goalView = 'cards';  // 'cards' | 'deals'
 
 // Libellés courts pour les variantes déjà présentes dans un objectif (données historiques)
 const VARIANT_SHORT = { 'Normal': '', 'Reverse Holo': 'REV', 'Holo': 'HOLO', '1st Edition Holo': '1ère ÉD.', 'Unlimited Holo': 'HOLO', 'Holo Rare': 'HOLO', 'Full Art': 'FA', 'Secret Rare': 'SR', '1st Edition': '1ère ÉD.' };
@@ -37,7 +42,14 @@ async function loadGoals() {
   const res = await fetch('/api/goals', { credentials: 'include' }).then(r => r.json()).catch(() => ({ goals: [] }));
   _goals = res.goals || [];
   renderGoalsList();
+  // Ouverture demandée depuis l'Accueil : objectif précis, éventuellement vue « annonces »
+  if (_goalOpenAfterLoad) {
+    const { id, view } = _goalOpenAfterLoad; _goalOpenAfterLoad = null;
+    await openGoal(id);
+    if (view === 'deals') setGoalView('deals');
+  }
 }
+let _goalOpenAfterLoad = null;
 
 function renderGoalsList() {
   const el = document.getElementById('goalsContent');
@@ -118,7 +130,72 @@ async function openGoal(id) {
   _goalCards = res.cards || [];
   _goalSnapshots = res.snapshots || [];
   _goalFilter = 'all';
+  _goalPrices = null; _goalDeals = null; _goalView = 'cards'; _goalStockOffer = null;
   renderGoalDetail();
+  loadGoalPrices(id);
+}
+async function loadGoalPrices(id) {
+  const d = await fetch(`/api/goals/${id}/prices`, { credentials: 'include' }).then(r => r.json()).catch(() => ({}));
+  if (!d.success || _currentGoal?.id !== id) return;
+  _goalPrices = { byId: new Map(d.items.map(i => [i.id, i])), totals: d.totals };
+  renderGoalDetail();
+}
+const gEur = x => x == null ? '—' : Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+function goalCostHtml() {
+  if (!_goalPrices) return '<div class="goal-cost"><div class="ct-sub">Calcul du coût pour compléter…</div></div>';
+  const t = _goalPrices.totals;
+  if (!t.missing) return `<div class="goal-cost"><div class="goal-cost-main">Objectif complet</div>${t.ownedCount ? `<div class="ct-sub">Valeur des cartes obtenues : ${gEur(t.owned)}</div>` : ''}</div>`;
+  const parts = [];
+  if (t.salesCount) parts.push(`${gEur(t.sales)} pour ${t.salesCount} carte${t.salesCount > 1 ? 's' : ''} cotée${t.salesCount > 1 ? 's' : ''} sur ventes`);
+  if (t.indicativeCount) parts.push(`≈ ${gEur(t.indicative)} indicatif pour ${t.indicativeCount} carte${t.indicativeCount > 1 ? 's' : ''} (annonces en ligne)`);
+  if (t.unpriced) parts.push(`${t.unpriced} sans cote`);
+  return `<div class="goal-cost">
+      <div class="goal-cost-k">Reste à acheter</div>
+      <div class="goal-cost-main">${gEur(t.sales + t.indicative)}</div>
+      <div class="ct-sub">${parts.join(' · ')}</div>
+      ${t.ownedCount ? `<div class="ct-sub">Valeur des ${t.ownedCount} cartes obtenues cotées : ${gEur(t.owned)}</div>` : ''}
+    </div>`;
+}
+function goalValueOf(c) { return _goalPrices?.byId.get(c.id) || null; }
+function setGoalSort(v) { _goalSort = v; renderGoalDetail(); }
+function setGoalView(v) {
+  _goalView = v;
+  if (v === 'deals' && !_goalDeals) loadGoalDeals(_currentGoal.id);
+  renderGoalDetail();
+}
+async function loadGoalDeals(id) {
+  _goalDeals = 'loading';
+  const d = await fetch(`/api/goals/${id}/deals`, { credentials: 'include' }).then(r => r.json()).catch(() => ({}));
+  if (_currentGoal?.id !== id) return;
+  _goalDeals = d.success ? d : { listings: [], total: 0, error: true };
+  if (_goalView === 'deals') renderGoalDetail();
+}
+function goalAgo(t) {
+  if (!t) return '';
+  const h = (Date.now() - t) / 3600000;
+  return h < 1 ? 'vue il y a moins d\'1 h' : h < 48 ? `vue il y a ${Math.round(h)} h` : `vue il y a ${Math.round(h / 24)} j`;
+}
+function goalDealsHtml() {
+  if (!_goalDeals || _goalDeals === 'loading') return '<div class="no-res">Recherche des annonces déjà suivies…</div>';
+  if (_goalDeals.error) return '<div class="no-res">Impossible de charger les annonces</div>';
+  const list = _goalDeals.listings;
+  if (!list.length) return '<div class="no-res">Aucune annonce en cours pour les cartes manquantes</div>';
+  return `<div class="ct-sub" style="margin-bottom:8px">${_goalDeals.total} annonce${_goalDeals.total > 1 ? 's' : ''} en cours déjà suivies par le Pi (aucune nouvelle recherche), les moins chères par rapport à la cote d'abord. Un prix peut dater de quelques heures.</div>
+    <div class="ct-listings">${list.map(l => {
+      const href = l.source === 'vinted' ? l.url : (typeof ebayItemLink === 'function' ? ebayItemLink(l.url) : l.url);
+      const type = l.source === 'vinted' ? 'Vinted' : l.auction ? 'eBay enchère' : 'eBay achat immédiat';
+      const end = l.auction && l.endTime ? ' · fin le ' + new Date(l.endTime).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      const pct = l.pct != null ? `<span class="goal-deal-pct${l.pct <= 85 ? ' good' : l.pct > 115 ? ' high' : ''}">${l.pct} % de la cote${l.kind === 'indicatif' ? ' (indicative)' : ''}</span>` : '<span class="ct-sub">sans cote</span>';
+      return `<div class="ct-listing">
+        ${l.image ? `<img src="${escHtml(typeof ebayThumb === 'function' && l.source !== 'vinted' ? ebayThumb(l.image) : l.image)}" loading="lazy" alt="">` : '<div class="ct-listing-noimg"></div>'}
+        <div class="ct-listing-main">
+          <div class="ct-listing-title" title="${escHtml(l.title || '')}"><a href="${escHtml(href || '')}" target="_blank" rel="noopener">${escHtml(l.title || '')}</a></div>
+          <div class="ct-sub">${escHtml(l.card.name)} ${escHtml(l.card.number)} · ${escHtml(l.card.setName || '')}${l.variant && l.variant !== 'Normal' ? ' · ' + escHtml(l.variant) : ''}</div>
+          <div class="ct-sub">${type}${l.bids ? ' · ' + l.bids + ' enchère(s)' : ''}${end} · ${goalAgo(l.lastSeen)} · ${pct}${l.suspect ? ' · <b>prix suspect</b>' : ''}</div>
+        </div>
+        <b class="ct-listing-price">${gEur(l.price)}</b>
+      </div>`;
+    }).join('')}</div>`;
 }
 
 function renderGoalDetail() {
@@ -129,11 +206,16 @@ function renderGoalDetail() {
   const obtained = _goalCards.filter(c => c.obtained).length;
   const pct = total ? Math.round((obtained / total) * 100) : 0;
 
-  const filtered = _goalCards.filter(c => {
+  let filtered = _goalCards.filter(c => {
     if (_goalFilter === 'missing') return !c.obtained;
     if (_goalFilter === 'obtained') return c.obtained;
     return true;
   });
+  if (_goalSort !== 'default' && _goalPrices) {
+    const v = c => goalValueOf(c)?.value;
+    const dir = _goalSort === 'price_asc' ? 1 : -1;
+    filtered = [...filtered].sort((a, b) => (v(a) == null) - (v(b) == null) || dir * ((v(a) || 0) - (v(b) || 0)));
+  }
 
   el.innerHTML = `
     <div class="goals-header">
@@ -149,18 +231,30 @@ function renderGoalDetail() {
         <div class="goal-big-label">${obtained} / ${total} cartes — <strong>${pct}%</strong></div>
       </div>
     </div>
+    ${goalCostHtml()}
     ${_goalSnapshots.length > 1 ? renderProgressChart() : ''}
-    <div class="goal-actions-row">
+    <div class="goal-filters" style="margin-bottom:12px">
+      <button class="goal-filter-btn ${_goalView==='cards'?'active':''}" onclick="setGoalView('cards')">Cartes</button>
+      <button class="goal-filter-btn ${_goalView==='deals'?'active':''}" onclick="setGoalView('deals')">Annonces des cartes manquantes</button>
+    </div>
+    ${_goalStockOffer ? `<div class="goal-stock-offer"><span>${escHtml(_goalStockOffer.name)} obtenue. L'ajouter à Mon stock ?</span>
+      <button class="btn-primary" onclick="goalAddToStock()">Ajouter</button><button class="btn-ghost" onclick="_goalStockOffer=null;renderGoalDetail()">Non merci</button></div>` : ''}
+    ${_goalView === 'deals' ? `<div class="goal-vw-row"><button class="btn-ghost" onclick="goalVintedWatches()">Surveiller sur Vinted les 10 moins chères</button><span class="ct-sub">Une alerte par carte manquante cotée à 3 € ou plus, prix max à 80 % de la cote, recalculé chaque nuit (20 alertes actives au plus)</span></div>` + goalDealsHtml() : `<div class="goal-actions-row">
       <div class="goal-filters">
         <button class="goal-filter-btn ${_goalFilter==='all'?'active':''}" onclick="setGoalFilter('all')">Toutes (${total})</button>
         <button class="goal-filter-btn ${_goalFilter==='missing'?'active':''}" onclick="setGoalFilter('missing')">Manquantes (${total-obtained})</button>
         <button class="goal-filter-btn ${_goalFilter==='obtained'?'active':''}" onclick="setGoalFilter('obtained')">Obtenues (${obtained})</button>
       </div>
+      <select class="goal-sort" onchange="setGoalSort(this.value)" aria-label="Tri des cartes">
+        <option value="default"${_goalSort==='default'?' selected':''}>Tri : série</option>
+        <option value="price_asc"${_goalSort==='price_asc'?' selected':''}>Tri : moins chères d'abord</option>
+        <option value="price_desc"${_goalSort==='price_desc'?' selected':''}>Tri : plus chères d'abord</option>
+      </select>
       <button class="btn-primary" onclick="showAddCardsPanel()">+ Ajouter des cartes</button>
     </div>
     <div class="goal-cards-grid" id="goalCardsGrid">
       ${filtered.length ? filtered.map(c => renderGoalCard(c)).join('') : '<div class="goals-empty" style="padding:40px">Aucune carte ici</div>'}
-    </div>`;
+    </div>`}`;
 }
 
 function renderGoalCard(c) {
@@ -172,10 +266,22 @@ function renderGoalCard(c) {
         <div class="goal-card-item-name">${escHtml(c.card_name)}</div>
         <div class="goal-card-item-series">${seriesLabelHtml(c.card_series)}${c.card_number ? ' #'+escHtml(c.card_number) : ''}</div>
         ${variant !== 'Normal' ? `<div class="goal-card-item-variant">${escHtml(variant)}</div>` : ''}
+        ${goalCardPriceHtml(c)}
       </div>
       <div class="goal-card-check">${c.obtained ? '✓' : ''}</div>
       <button class="goal-card-remove" title="Retirer de l'objectif" onclick="event.stopPropagation();removeCardFromGoal(${jsArg(c.card_id)},${jsArg(c.variant||'Normal')})">✕</button>
     </div>`;
+}
+
+// Valeur de la carte (cote de sa variante, ou indicatif) ; clic = fiche de la carte
+function goalCardPriceHtml(c) {
+  if (!_goalPrices) return '';
+  const v = goalValueOf(c);
+  if (!v) return '';
+  if (!v.kind) return v.catalog ? `<button class="goal-card-price none" onclick="event.stopPropagation();openCardSheetBy(${jsArg(v.catalog.setId)},${jsArg(v.catalog.number)},${jsArg(v.catalog.name)})" title="Voir la fiche">Pas de cote</button>` : '<div class="goal-card-price none" title="Carte absente du catalogue français">Pas de cote</div>';
+  const label = (v.kind === 'indicatif' ? '≈ ' : '') + gEur(v.value);
+  const title = v.kind === 'indicatif' ? `Indicatif d'après ${v.asks} annonces en ligne` : `Cote sur ${v.count} vente${v.count > 1 ? 's' : ''} (${v.days} j, confiance ${v.confidence})`;
+  return `<button class="goal-card-price${v.kind === 'indicatif' ? ' ind' : ''}" title="${escHtml(title)} · voir la fiche" onclick="event.stopPropagation();openCardSheetBy(${jsArg(v.catalog.setId)},${jsArg(v.catalog.number)},${jsArg(v.catalog.name)})">${label}</button>`;
 }
 
 function renderProgressChart() {
@@ -223,10 +329,14 @@ async function toggleCard(cardId, variant, obtained) {
   }).then(r => r.json()).catch(() => {});
   const card = _goalCards.find(c => c.card_id === cardId && (c.variant || 'Normal') === variant);
   if (card) { card.obtained = obtained; card.obtained_at = obtained ? Date.now() : null; }
+  // Carte obtenue : proposer de l'ajouter à Mon stock (prix d'achat à compléter là-bas)
+  _goalStockOffer = obtained && card ? { id: card.id, name: card.card_name } : null;
   const total = _goalCards.length;
   const obt = _goalCards.filter(c => c.obtained).length;
   _goalSnapshots.push({ percent: Math.round(obt/total*100), obtained: obt, total, created_at: Date.now() });
   renderGoalDetail();
+  _goalDeals = null;                 // la liste des cartes manquantes a changé
+  loadGoalPrices(_currentGoal.id);   // total « reste à acheter » recalculé
 }
 
 async function removeCardFromGoal(cardId, variant) {
@@ -545,4 +655,26 @@ async function addAllSearchResults() {
   const addedKeys = new Set(_goalCards.map(gc => gc.card_id + '::' + (gc.variant || 'Normal')));
   const toAdd = _goalSearchResults.filter(c => !addedKeys.has(c.id + '::' + c.variant));
   await addCardsBulk(toAdd);
+}
+
+// Alertes Vinted reliées à la cote pour les 10 cartes manquantes les moins chères
+async function goalVintedWatches() {
+  if (!_currentGoal) return;
+  if (!await confirmModal('Créer une alerte Vinted (prix max à 80 % de la cote) pour les 10 cartes manquantes les moins chères (cote de 3 € ou plus) ? Les cartes déjà surveillées sont ignorées.', { okLabel: 'Créer les alertes' })) return;
+  const r = await fetch(`/api/goals/${_currentGoal.id}/vinted-watches`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pct: 80, n: 10 }) })
+    .then(r => r.json()).catch(() => ({}));
+  const n = r.created?.length || 0;
+  if (n) toast(`✓ ${n} alerte${n > 1 ? 's' : ''} Vinted créée${n > 1 ? 's' : ''}${r.skipped ? `, ${r.skipped} déjà surveillée${r.skipped > 1 ? 's' : ''}` : ''}${r.error ? ' · ' + r.error : ''}`);
+  else toast(r.error || (r.skipped ? 'Ces cartes sont déjà surveillées' : 'Aucune carte manquante avec une cote'), r.error ? 'err' : undefined);
+}
+
+let _goalStockOffer = null;
+async function goalAddToStock() {
+  const o = _goalStockOffer;
+  if (!o) return;
+  _goalStockOffer = null;
+  renderGoalDetail();
+  const r = await fetch('/api/stock', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ goalCardId: o.id }) })
+    .then(r => r.json()).catch(() => ({}));
+  toast(r.success ? '✓ Ajoutée à Mon stock (prix d\'achat à compléter dans Mon stock)' : (r.error || 'Erreur'), r.success ? undefined : 'err');
 }
