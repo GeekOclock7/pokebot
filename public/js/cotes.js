@@ -46,9 +46,10 @@ function renderCotesShell() {
   el.innerHTML = `
     <div class="ct-head">
       <div>
-        <h2 class="goals-title page-title" style="margin:0">Cotes des cartes</h2>
+        <h2 class="goals-title page-title" style="margin:0">Cotes et catalogue</h2>
         <div class="ct-sub">Prix estimé de chaque carte d'après les ventes déjà enregistrées (cartes FR, Near Mint / Mint / Excellent, prix vendeur hors frais). Rien n'est recherché sur eBay ni Vinted : pour les annonces en cours et CardMarket, lance une analyse depuis la fiche de la carte.</div>
       </div>
+      <button class="btn-ghost ct-cat-btn" onclick="openCartesDrawer()" title="Parcourir les séries pour analyser une carte, la suivre, l'ajouter à un objectif ou coller une liste">Ouvrir le catalogue</button>
     </div>
     <div class="ct-toolbar">
       <select id="ctSet" onchange="ctPickSet(this.value)" aria-label="Série">${opts}</select>

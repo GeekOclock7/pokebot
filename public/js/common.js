@@ -508,19 +508,27 @@ function navTabsHtml(idle) {
     const loader = load ? `;if(!_tabLoaded.has('${pid}')){_tabLoaded.add('${pid}');${load}()}` : '';
     return `<button class="tab-btn ${cls}" data-sec="${sec}" onclick="switchTab('${pid}',this)${loader}">${label}</button>`;
   };
+  // Réorganisation du 5 déc. 2026 : Accueil, Cartes (data-sec « prix »), Veille, Mes cartes
+  // (data-sec « collection »), Réglages (menu du compte). Voir nav.js.
+  const set = (id, label, fn, cls = '') =>
+    `<button class="tab-btn ${cls}" data-sec="reglages" data-tab="${id}" onclick="${fn}">${label}</button>`;
   return `<div class="tabs" role="tablist">
-      ${tab('prix', idle ? 'main' : 'analyse', 'Analyse', '', 'active')}
-      ${tab('prix', 'cotes', 'Cotes', 'loadCotesTab', 'tab-btn-admin')}
-      ${tab('prix', idle ? 'hist' : 'historique', 'Historique', '')}
-      ${tab('prix', 'bdd', 'Base de données', 'loadBDD', 'tab-btn-bdd')}
-      ${tab('collection', 'goals', 'Objectifs', 'loadGoals', 'tab-btn-admin')}
-      <button class="tab-btn" data-sec="collection" onclick="switchTab('${p}catalogue',this);openCartesDrawer()">Catalogue</button>
-      ${tab('collection', 'tableau', 'Mes tableaux', 'loadSheetTab', 'tab-btn-admin')}
-      ${tab('veille', 'suivi', 'Suivi des prix', 'loadTracking', 'tab-btn-admin')}
+      ${tab('prix', idle ? 'main' : 'analyse', 'Analyser', '', 'active')}
+      <button class="tab-btn" data-sec="accueil" data-tab="accueil" onclick="switchTab('${p}accueil',this);loadAccueil()">Accueil</button>
+      <button class="tab-btn" data-sec="prix" data-tab="cotes" onclick="openCotesCatalogue(this)">Cotes et catalogue</button>
+      <button class="tab-btn" data-sec="prix" data-tab="analyses" onclick="openMesAnalyses(null,this)">Mes analyses</button>
+      ${tab('veille', 'suivi', 'Cartes suivies', 'loadTracking', 'tab-btn-admin')}
       ${tab('veille', 'detected', 'Ventes détectées', 'loadDetectedTab', 'tab-btn-admin')}
-      ${tab('veille', 'vinted', 'Achats Vinted', 'loadVintedTab', 'tab-btn-admin')}
+      ${tab('veille', 'vinted', 'Alertes Vinted', 'loadVintedTab', 'tab-btn-admin')}
       ${tab('veille', 'radar', 'Radar restock', 'loadRadarTab', 'tab-btn-admin')}
-      ${tab('ventes', 'ventes', 'Mes ventes', 'loadVentesTab', 'tab-btn-admin')}
+      ${tab('veille', 'taches', 'Analyses programmées', 'loadTasks', 'tab-btn-admin')}
+      ${tab('collection', 'goals', 'Objectifs', 'loadGoals', 'tab-btn-admin')}
+      ${tab('collection', 'tableau', 'Mes tableaux', 'loadSheetTab', 'tab-btn-admin')}
+      ${tab('collection', 'ventes', 'Mes ventes', 'loadVentesTab', 'tab-btn-admin')}
+      ${set('sante', 'Santé des tâches', 'openHealthPanel()')}
+      ${set('serveur', 'Serveur', 'openServerPanel()')}
+      ${set('comptes', 'Comptes', 'openAdminAccounts()')}
+      ${set('discord', 'Discord', 'openDiscordSettings()')}
     </div>`;
 }
 
@@ -542,6 +550,14 @@ function cataloguePaneHtml(idle) {
     </div>
     <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}tableau">
       <div id="sheetContent"><div class="no-res">Chargement…</div></div>
+    </div>
+    <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}accueil">
+      <div id="accueilContent"><div class="no-res">Chargement…</div></div>
+    </div>
+    <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}discord">
+      <h2 class="goals-title page-title">Réglages Discord</h2>
+      <p class="discord-modal-sub">Salon où envoyer les résultats d'analyse avec le bouton « Envoyer sur Discord ».</p>
+      <div id="discordPaneSlot"></div>
     </div>`;
 }
 
