@@ -47,6 +47,11 @@ async function openCardSheet(c) {
         ${c.price?.trend7 != null || c.price?.trend30 != null ? `<div class="ct-sub">Tendance : ${c.price.trend7 != null ? ctPct(c.price.trend7) + ' sur 7 j' : ''}${c.price.trend7 != null && c.price.trend30 != null ? ' · ' : ''}${c.price.trend30 != null ? ctPct(c.price.trend30) + ' sur 30 j' : ''}</div>` : ''}
         <button class="btn-primary" style="margin-top:12px" onclick="sheetAnalyse(_sheetCard)">Lancer une analyse</button>
         <div class="ct-sub" style="margin-top:4px">Annonces eBay et Vinted en cours, CardMarket</div>
+        ${shown && c.setId ? `<div class="sheet-vw">
+          <select id="sheetVwVariant" aria-label="Version">${['Normale', ...Object.keys(c.variants || {}).filter(k => k !== 'Abîmées')].map(v => `<option value="${escHtml(v)}">${escHtml(v === 'Normale' && c.holoSplit ? 'Holo' : v)}</option>`).join('')}</select>
+          <select id="sheetVwPct" aria-label="Prix max">${[60, 70, 80, 90].map(p => `<option value="${p}"${p === 80 ? ' selected' : ''}>${p} % de la cote</option>`).join('')}</select>
+          <button class="btn-ghost" onclick="sheetVintedWatch()">Alerte Vinted</button>
+        </div>` : ''}
       </div>
     </div>
     ${ind}
@@ -179,3 +184,17 @@ function sheetAnalyse(c) {
 }
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('ctOverlay')?.remove(); });
+
+// Alerte Vinted reliée à la cote (prix max = X % de la cote, recalculé chaque nuit)
+async function sheetVintedWatch() {
+  const c = _sheetCard;
+  if (!c) return;
+  const variant = document.getElementById('sheetVwVariant')?.value || 'Normale';
+  const cotePct = document.getElementById('sheetVwPct')?.value || 80;
+  const src = ctImageFor(c.setId, c.number);
+  const r = await fetch('/api/vinted-watches', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cardName: c.name, cardNumber: c.number, coteSet: c.setId, variant, cotePct, referenceImage: src ? src.replace('/low.webp', '/high.webp') : null }) })
+    .then(r => r.json()).catch(() => ({}));
+  if (r.success) toast(`✓ Alerte Vinted créée : sous ${ctEur(r.maxPrice)}${r.kind === 'indicatif' ? ' (cote indicative)' : ''}`);
+  else toast(r.error || 'Erreur', 'err');
+}

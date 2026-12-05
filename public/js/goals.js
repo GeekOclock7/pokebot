@@ -237,7 +237,7 @@ function renderGoalDetail() {
       <button class="goal-filter-btn ${_goalView==='cards'?'active':''}" onclick="setGoalView('cards')">Cartes</button>
       <button class="goal-filter-btn ${_goalView==='deals'?'active':''}" onclick="setGoalView('deals')">Annonces des cartes manquantes</button>
     </div>
-    ${_goalView === 'deals' ? goalDealsHtml() : `<div class="goal-actions-row">
+    ${_goalView === 'deals' ? `<div class="goal-vw-row"><button class="btn-ghost" onclick="goalVintedWatches()">Surveiller sur Vinted les 10 moins chères</button><span class="ct-sub">Une alerte par carte manquante cotée à 3 € ou plus, prix max à 80 % de la cote, recalculé chaque nuit (20 alertes actives au plus)</span></div>` + goalDealsHtml() : `<div class="goal-actions-row">
       <div class="goal-filters">
         <button class="goal-filter-btn ${_goalFilter==='all'?'active':''}" onclick="setGoalFilter('all')">Toutes (${total})</button>
         <button class="goal-filter-btn ${_goalFilter==='missing'?'active':''}" onclick="setGoalFilter('missing')">Manquantes (${total-obtained})</button>
@@ -651,4 +651,15 @@ async function addAllSearchResults() {
   const addedKeys = new Set(_goalCards.map(gc => gc.card_id + '::' + (gc.variant || 'Normal')));
   const toAdd = _goalSearchResults.filter(c => !addedKeys.has(c.id + '::' + c.variant));
   await addCardsBulk(toAdd);
+}
+
+// Alertes Vinted reliées à la cote pour les 10 cartes manquantes les moins chères
+async function goalVintedWatches() {
+  if (!_currentGoal) return;
+  if (!await confirmModal('Créer une alerte Vinted (prix max à 80 % de la cote) pour les 10 cartes manquantes les moins chères (cote de 3 € ou plus) ? Les cartes déjà surveillées sont ignorées.', { okLabel: 'Créer les alertes' })) return;
+  const r = await fetch(`/api/goals/${_currentGoal.id}/vinted-watches`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pct: 80, n: 10 }) })
+    .then(r => r.json()).catch(() => ({}));
+  const n = r.created?.length || 0;
+  if (n) toast(`✓ ${n} alerte${n > 1 ? 's' : ''} Vinted créée${n > 1 ? 's' : ''}${r.skipped ? `, ${r.skipped} déjà surveillée${r.skipped > 1 ? 's' : ''}` : ''}${r.error ? ' · ' + r.error : ''}`);
+  else toast(r.error || (r.skipped ? 'Ces cartes sont déjà surveillées' : 'Aucune carte manquante avec une cote'), r.error ? 'err' : undefined);
 }

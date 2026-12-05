@@ -1428,3 +1428,12 @@ body[data-role="user"] .anal-seg,body[data-role="guest"] .anal-seg{display:none}
 .goal-deal-pct.good{color:var(--green)}
 .goal-deal-pct.high{color:var(--red)}
 .goal-actions-row .goal-sort{width:auto;flex:0 0 auto;margin-left:auto}
+/* Veille > Sous la cote : filtres */
+.deals-filters{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin-bottom:12px}
+.deals-filters label:not(.toggle-row){display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--t3)}
+.deals-filters input[type=number]{width:90px}
+.deals-filters select{max-width:220px}
+.deals-doubt{margin-top:6px;line-height:1.9}
+.sheet-vw{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
+.sheet-vw select{max-width:170px}
+.goal-vw-row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:12px}

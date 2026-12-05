@@ -519,6 +519,7 @@ function navTabsHtml(idle) {
       <button class="tab-btn" data-sec="prix" data-tab="analyses" onclick="openMesAnalyses(null,this)">Mes analyses</button>
       ${tab('veille', 'suivi', 'Cartes suivies', 'loadTracking', 'tab-btn-admin')}
       ${tab('veille', 'detected', 'Ventes détectées', 'loadDetectedTab', 'tab-btn-admin')}
+      ${tab('veille', 'deals', 'Sous la cote', 'loadDealsTab', 'tab-btn-admin')}
       ${tab('veille', 'verif', 'Cotes à vérifier', 'loadVerifTab', 'tab-btn-admin')}
       ${tab('veille', 'vinted', 'Alertes Vinted', 'loadVintedTab', 'tab-btn-admin')}
       ${tab('veille', 'radar', 'Radar restock', 'loadRadarTab', 'tab-btn-admin')}
@@ -545,6 +546,9 @@ function cataloguePaneHtml(idle) {
     </div>
     <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}detected">
       <div id="detectedContent"><div class="no-res">Chargement…</div></div>
+    </div>
+    <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}deals">
+      <div id="dealsContent"><div class="no-res">Chargement…</div></div>
     </div>
     <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}verif">
       <div id="verifContent"><div class="no-res">Chargement…</div></div>
