@@ -1405,3 +1405,9 @@ body[data-role="user"] .anal-seg,body[data-role="guest"] .anal-seg{display:none}
 .toast{pointer-events:none}
 .toast.show{pointer-events:auto}
 @media (max-width:640px){header .auth-role-badge{display:none}}
+
+/* ── 5 déc. 2026 : fiche carte commune, Cotes à vérifier ── */
+.table-scroll{overflow-x:auto}
+.verif-table td{vertical-align:top}
+.sheet-sale-off{opacity:.55}
+.ct-listing .btn-ghost{flex-shrink:0;padding:4px 10px;font-size:12px}

@@ -2,7 +2,7 @@
    Réorganisation du 5 déc. 2026 (remplace celle du 20 oct.) : 4 sections + Réglages.
      accueil     Accueil (tableau de bord, accueil.js)
      prix        « Cartes » : Analyser, Cotes et catalogue, Mes analyses (Historique + Base de données)
-     veille      Cartes suivies, Ventes détectées, Alertes Vinted, Radar restock, Analyses programmées
+     veille      Cartes suivies, Ventes détectées, Cotes à vérifier, Alertes Vinted, Radar restock, Analyses programmées
      collection  « Mes cartes » : Objectifs, Mes tableaux, Mes ventes
      reglages    menu du compte > Réglages : Santé des tâches, Serveur, Comptes, Discord
    Les identifiants internes « prix » et « collection » sont gardés (CSS, préférences enregistrées).

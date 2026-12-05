@@ -416,7 +416,7 @@ async function storeSoldItems(cardName, cardNumber, items, source='finding') {
       stored++;
     } catch(err) { console.error(`💾 BDD storeSoldItems erreur (${item.link}):`, err.message); }
   }
-  if (stored > 0) console.log(`💾 BDD: ${stored} ventes stockées pour "${cardName}"`);
+  if (stored > 0) { console.log(`💾 BDD: ${stored} ventes stockées pour "${cardName}"`); invalidatePricesCache(cardNumber || ''); }
   return stored;
 }
 
@@ -1159,7 +1159,13 @@ let _pricesRows = null;        // { at, rows, byNum }
 const _pricesSetCache = new Map(); // set_id → { at, data }
 // Une vente retirée/remise/incluse à la main : l'onglet Cotes doit en tenir compte tout de suite
 let _historyCountsCache = null; // /api/history-cards : comptes groupés (60 s), voir plus bas
-function invalidatePricesCache() { _pricesRows = null; _pricesSetCache.clear(); _historyCountsCache = null; }
+function invalidatePricesCache(cardNumber) {
+  _pricesRows = null; _pricesSetCache.clear(); _historyCountsCache = null;
+  if (typeof _suspectsCache !== 'undefined') _suspectsCache = null;
+  // Cotes calculées d'avance : la carte touchée est recalculée ; sans carte connue, calcul complet
+  if (cardNumber !== undefined) markCardCotesDirty(cardNumber);
+  else _cardCotesFullNeeded = true;
+}
 // Catalogue complet (20 000 cartes) pour la recherche de l'onglet Cotes : gardé 60 s avec
 // les noms déjà normalisés (avant : relu et normalisé à chaque frappe). Vidé après une mise
 // à jour du catalogue (refreshSeriesCatalog).
@@ -1316,6 +1322,137 @@ async function pricesForCards(cards) {
   }
   return out;
 }
+
+// ── COTES CALCULÉES D'AVANCE (5 déc. 2026) ────────────────────────────────────────────────────
+// La cote de chaque carte du catalogue (~20 000) est calculée chaque nuit (~5h, 30 min après le
+// redémarrage de 4h30) et gardée dans la table card_cotes, puis recalculée carte par carte à chaque
+// vente enregistrée, retirée ou incluse. Même calcul que l'onglet Cotes (pricesForCards) : les
+// valeurs sont identiques, seul le moment du calcul change. L'estimation indicative (annonces)
+// n'est pas stockée : elle est relue à l'affichage (indicativeFor, en mémoire).
+// Sert à l'onglet Cotes (instantané), aux Objectifs (coût pour compléter), aux bonnes affaires,
+// aux cotes à vérifier, à la page Marché et aux alertes Vinted reliées à la cote.
+db.run(`CREATE TABLE IF NOT EXISTS card_cotes (
+  card_key TEXT PRIMARY KEY,
+  set_id TEXT NOT NULL,
+  num_key TEXT,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+)`, () => db.run('CREATE INDEX IF NOT EXISTS idx_card_cotes_set ON card_cotes(set_id)', () =>
+          db.run('CREATE INDEX IF NOT EXISTS idx_card_cotes_num ON card_cotes(num_key)', () => {})));
+const CARD_COTES_MAX_AGE_MS = 30 * 3600000;     // au-delà, la table n'est plus utilisée (calcul en direct)
+let _cardCotesFullAt = 0;                        // fin du dernier calcul complet
+let _cardCotesBusy = false;
+let _cardCotesFullNeeded = false;               // changement en masse : calcul complet sous 1 min
+const _cardCotesDirty = new Set();               // num_key des cartes à recalculer (ventes du jour)
+const cardCoteKey = c => `${c.set_id}|${String(c.card_number || '').toLowerCase()}|${normName(c.card_name)}`;
+const stripIndicative = ({ indicative, ...rest }) => rest;
+// Réimpressions : leurs ventes peuvent être rangées sous le numéro d'origine. Numéro d'origine → cartes.
+function reprintCardsForNumKey(k) {
+  const out = [];
+  for (const e of (typeof REPRINTS !== 'undefined' ? REPRINTS : [])) {
+    if (pricesNumKey(e.number) === k || (e.originals || []).some(o => pricesNumKey(o) === k)) out.push(e);
+  }
+  return out;
+}
+async function writeCardCotes(cards) {
+  const computed = await pricesForCards(cards);
+  const now = Date.now();
+  await withDbTransaction(async () => {
+    for (let i = 0; i < cards.length; i++) {
+      const c = cards[i];
+      await dbRun('INSERT OR REPLACE INTO card_cotes (card_key, set_id, num_key, data, updated_at) VALUES (?,?,?,?,?)',
+        [cardCoteKey(c), c.set_id, pricesNumKey(c.card_number), JSON.stringify(stripIndicative(computed[i])), now]);
+    }
+  });
+  return computed.length;
+}
+async function refreshAllCardCotes() {
+  if (_cardCotesBusy) return;
+  _cardCotesBusy = true;
+  const t0 = Date.now();
+  try {
+    _cardCotesDirty.clear();
+    const sets = await dbAll('SELECT DISTINCT set_id FROM auto_series_cards');
+    let n = 0;
+    for (const { set_id } of sets) {
+      const cards = await dbAll('SELECT card_name, card_number, set_id, set_name FROM auto_series_cards WHERE set_id = ?', [set_id]);
+      n += await writeCardCotes(cards);
+      await new Promise(r => setTimeout(r, 200));   // le Pi garde la main pour le reste
+    }
+    // Cartes sorties du catalogue : retirées de la table
+    await dbRun('DELETE FROM card_cotes WHERE updated_at < ?', [t0]);
+    _cardCotesFullAt = Date.now();
+    console.log(`🧮 Cotes calculées d'avance : ${n} cartes, ${sets.length} séries, en ${Math.round((Date.now() - t0) / 1000)} s`);
+  } finally { _cardCotesBusy = false; }
+}
+// Recalcul des seules cartes touchées par une vente (toutes les 30 s, par lot)
+async function refreshDirtyCardCotes() {
+  if (_cardCotesBusy || !_cardCotesDirty.size) return;
+  _cardCotesBusy = true;
+  try {
+    const keys = [..._cardCotesDirty]; _cardCotesDirty.clear();
+    const seen = new Set(), cards = [];
+    for (const k of keys) {
+      const rows = await dbAll(`SELECT card_name, card_number, set_id, set_name FROM auto_series_cards
+                                WHERE lower(ltrim(trim(substr(card_number, 1, instr(card_number || '/', '/') - 1)), '0')) = ?`, [k]);
+      for (const e of reprintCardsForNumKey(k)) {
+        const r = await dbGet('SELECT card_name, card_number, set_id, set_name FROM auto_series_cards WHERE set_id = ? AND card_number = ?', [e.set, e.number]);
+        if (r) rows.push(r);
+      }
+      for (const r of rows) { const ck = cardCoteKey(r); if (!seen.has(ck)) { seen.add(ck); cards.push(r); } }
+    }
+    if (cards.length) await writeCardCotes(cards);
+  } catch (e) { console.error('cotes calculées (recalcul):', e.message); }
+  finally { _cardCotesBusy = false; }
+}
+function markCardCotesDirty(cardNumber) {
+  const k = pricesNumKey(cardNumber);
+  if (k) _cardCotesDirty.add(k);
+}
+// Table utilisable : calcul complet de moins de 30 h (sinon on recalcule en direct, comme avant)
+const cardCotesFresh = () => Date.now() - _cardCotesFullAt < CARD_COTES_MAX_AGE_MS;
+// Cotes de la table pour une liste de cartes du catalogue (+ indicatif relu en mémoire).
+// Carte absente de la table (catalogue mis à jour depuis) : calculée en direct.
+async function cardCotesFor(cards) {
+  if (!cards.length) return [];
+  const out = new Array(cards.length);
+  const missing = [];
+  const keys = cards.map(cardCoteKey);
+  const map = new Map();
+  if (cardCotesFresh()) {
+    for (let i = 0; i < keys.length; i += 400) {
+      const part = keys.slice(i, i + 400);
+      const rows = await dbAll(`SELECT card_key, data FROM card_cotes WHERE card_key IN (${part.map(() => '?').join(',')})`, part);
+      for (const r of rows) map.set(r.card_key, r.data);
+    }
+  }
+  cards.forEach((c, i) => {
+    const d = map.get(keys[i]);
+    if (d) out[i] = { ...JSON.parse(d), indicative: indicativeFor(c.card_name, c.card_number || '') };
+    else missing.push(i);
+  });
+  if (missing.length) {
+    const live = await pricesForCards(missing.map(i => cards[i]));
+    missing.forEach((i, j) => { out[i] = live[j]; });
+  }
+  return out;
+}
+// Toute la table (cotes à vérifier, bonnes affaires, marché) : [{ card, data }]
+async function allCardCotes() {
+  const rows = await dbAll(`SELECT c.card_key, c.data FROM card_cotes c`);
+  return rows.map(r => JSON.parse(r.data));
+}
+setTimeout(async () => {
+  // Après un redémarrage (4h30) : la table de la veille reste valable ; calcul complet ~30 min après
+  const last = await dbGet('SELECT MIN(updated_at) AS oldest, COUNT(*) AS n FROM card_cotes').catch(() => null);
+  if (last?.n) _cardCotesFullAt = last.oldest;
+  setTimeout(() => refreshAllCardCotes().catch(e => console.error('cotes calculées:', e.message)), 30 * 60000);
+  setInterval(() => refreshAllCardCotes().catch(e => console.error('cotes calculées:', e.message)), 24 * 3600000);
+  setInterval(() => {
+    if (_cardCotesFullNeeded && !_cardCotesBusy) { _cardCotesFullNeeded = false; refreshAllCardCotes().catch(e => console.error('cotes calculées:', e.message)); }
+    else refreshDirtyCardCotes();
+  }, 30000);
+}, 5000);
 // GET /api/prices/sets → séries du catalogue (plus récentes d'abord)
 app.get('/api/prices/sets', requireAdmin, async (req, res) => {
   try {
@@ -1332,10 +1469,54 @@ app.get('/api/prices/set/:setId', requireAdmin, async (req, res) => {
     const hit = _pricesSetCache.get(setId);
     if (hit && Date.now() - hit.at < 10 * 60_000) return res.json(hit.data);
     const cards = await dbAll(`SELECT card_name, card_number, set_id, set_name FROM auto_series_cards WHERE set_id = ?`, [setId]);
-    const data = { success: true, setId, at: Date.now(), cards: await pricesForCards(cards) };
+    const data = { success: true, setId, at: Date.now(), cards: await cardCotesFor(cards) };
     _pricesSetCache.set(setId, { at: Date.now(), data });
     if (_pricesSetCache.size > 30) _pricesSetCache.delete(_pricesSetCache.keys().next().value);
     res.json(data);
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// GET /api/prices/card?set=&number= → cote d'une carte du catalogue (fiche carte ouverte de partout)
+app.get('/api/prices/card', requireAdmin, async (req, res) => {
+  const set = String(req.query.set || '').slice(0, 30), number = String(req.query.number || '').slice(0, 30);
+  const name = String(req.query.name || '').slice(0, 200);
+  try {
+    let card = set ? await dbGet('SELECT card_name, card_number, set_id, set_name FROM auto_series_cards WHERE set_id = ? AND card_number = ?', [set, number]) : null;
+    // Sans série : 1re carte du catalogue au même numéro et au même nom
+    if (!card && name) {
+      const k = pricesNumKey(number);
+      const rows = await dbAll(`SELECT card_name, card_number, set_id, set_name FROM auto_series_cards
+                                WHERE lower(ltrim(trim(substr(card_number, 1, instr(card_number || '/', '/') - 1)), '0')) = ?`, [k]);
+      card = rows.find(r => sameCard(r.card_name, r.card_number, name, number)) || null;
+    }
+    if (!card) return res.json({ success: false, error: 'Carte absente du catalogue' });
+    // live=1 : recalcul immédiat (après Retirer / Remettre une vente dans la fiche)
+    res.json({ success: true, card: (req.query.live ? await pricesForCards([card]) : await cardCotesFor([card]))[0] });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// ── COTES À VÉRIFIER (5 déc. 2026) ──────────────────────────────────────────────────────────
+// Cartes dont la cote sur ventes est très loin du prix des annonces eBay en ligne (plus de 3 fois
+// plus haut ou plus bas, au moins 5 annonces) : souvent une vente rattachée à la mauvaise carte
+// (autre série, autre variante, lot). Rien n'est changé automatiquement : la liste mène à la fiche
+// de la carte, où chaque vente peut être retirée ou remise. Lu dans les cotes calculées d'avance.
+const SUSPECT_RATIO = 3;
+let _suspectsCache = null; // { at, list }
+app.get('/api/cote/suspects', requireAdmin, async (req, res) => {
+  try {
+    if (_suspectsCache && Date.now() - _suspectsCache.at < 10 * 60_000 && !req.query.force) return res.json({ success: true, ..._suspectsCache });
+    if (!cardCotesFresh()) return res.json({ success: true, at: null, list: [], pending: true });
+    const list = [];
+    for (const c of await allCardCotes()) {
+      if (!c.price || !(c.price.median > 0)) continue;
+      const ind = indicativeFor(c.name, c.number);
+      if (!ind || ind.asks < 5 || !(ind.askMedian > 0)) continue;
+      const r = c.price.median / ind.askMedian;
+      if (r > SUSPECT_RATIO || r < 1 / SUSPECT_RATIO) list.push({ ...c, indicative: ind, ratio: Math.round(r * 100) / 100 });
+    }
+    // Les plus gros écarts sur les cartes les plus chères d'abord
+    list.sort((a, b) => Math.max(b.price.median, b.indicative.askMedian) * Math.abs(Math.log(b.ratio))
+                      - Math.max(a.price.median, a.indicative.askMedian) * Math.abs(Math.log(a.ratio)));
+    _suspectsCache = { at: Date.now(), list: list.slice(0, 300), total: list.length };
+    res.json({ success: true, ..._suspectsCache });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
 // GET /api/prices/search?q= → cartes de toutes les séries dont le nom contient q (120 max)
@@ -1345,7 +1526,7 @@ app.get('/api/prices/search', requireAdmin, async (req, res) => {
   try {
     const cards = (await pricesCatalog()).filter(c => c.norm.includes(q)).slice(0, 120)
       .map(({ norm, ...c }) => c);
-    res.json({ success: true, cards: await pricesForCards(cards), more: cards.length === 120 });
+    res.json({ success: true, cards: await cardCotesFor(cards), more: cards.length === 120 });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
 // ── BILAN DE PRÉCISION (22 nov. 2026) ──────────────────────────────────────────────────────
@@ -1393,7 +1574,8 @@ app.get('/api/cote/precision', requireAdmin, (req, res) => {
 app.post('/api/sold/:id/exclude', requireAdmin, async (req, res) => {
   try {
     await dbRun('UPDATE sold_items SET excluded = ? WHERE id = ?', [req.body?.excluded === false ? 0 : 1, parseInt(req.params.id, 10)]);
-    invalidatePricesCache();
+    const sold = await dbGet('SELECT card_number FROM sold_items WHERE id = ?', [parseInt(req.params.id, 10)]);
+    invalidatePricesCache(sold ? sold.card_number || '' : undefined);
     res.json({ success: true });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
@@ -3756,7 +3938,7 @@ async function recordListingSale(row, price, soldAt, source, aspects = {}, condi
     [row.card_name, row.card_number || '', row.title || '', price, row.currency || '€', ddmmyyyy(soldAt), row.url, row.image || '', condition, 'FR', source,
      variantFromAspects(aspects)]
   );
-  if (r.changes) { console.log(`💰 Vente ${source} : "${row.card_name}" ${price.toFixed(2)} €`); invalidatePricesCache(); }
+  if (r.changes) { console.log(`💰 Vente ${source} : "${row.card_name}" ${price.toFixed(2)} €`); invalidatePricesCache(row.card_number || ''); }
 }
 
 // Annonces Vinted de la carte (hors gradées et hors langues étrangères), quel que soit le prix max de l'alerte
@@ -4848,7 +5030,7 @@ async function recordPartialSale(row, st) {
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     [row.card_name, row.card_number || '', row.title || '', price, row.currency || '€', ddmmyyyy(Date.now()), `${row.url}#v${st.soldQty}`,
      row.image || '', st.condition || row.condition || '', 'FR', 'ebay-achat', variantFromAspects(st.aspects || {})]);
-  if (r.changes) { console.log(`💰 Vente ebay-achat (1 exemplaire, ${st.soldQty} vendus) : "${row.card_name}" ${price.toFixed(2)} €`); invalidatePricesCache(); }
+  if (r.changes) { console.log(`💰 Vente ebay-achat (1 exemplaire, ${st.soldQty} vendus) : "${row.card_name}" ${price.toFixed(2)} €`); invalidatePricesCache(row.card_number || ''); }
 }
 // Résultat d'une lecture individuelle d'un achat immédiat. Renvoie le type de résultat (statistiques).
 //  - épuisée avec quantité vendue → vente (date de fin eBay si connue)
@@ -4891,6 +5073,7 @@ function countSweepRead(kind) {
 // avec une quantité vendue > 0 → vente. Supprimée (404) = ignorée.
 let _ebaySalesChecking = false;
 const _ebaySingleQueue = []; // ids d'annonces à relire une par une (vente possible, absente du lot)
+const AUCTION_STALE_HOURS = 6;
 async function checkNextEbaySale() {
   if (_ebaySalesChecking || _ebayBgBusy || !EBAY_CLIENT_ID || !ebayBackgroundQuotaLeft()) return;
   if (Date.now() - _ebayLastCheckAt < ebayCheckGapMs()) return;
@@ -4930,7 +5113,17 @@ async function checkNextEbaySale() {
       if (singleKind === 'enchere') {
         if (st.found && st.soldQty > 0) await recordListingSale(single, st.price, single.end_time, 'ebay-enchere', st.aspects, st.condition);
         else if (st.found || st.removed) await dbRun("UPDATE tracked_listings SET status = 'unsold' WHERE id = ?", [single.id]);
-        else if (single.bid_count > 0 && now - single.end_time > 3600000) await recordListingSale(single, single.price, single.end_time, 'ebay-enchere');
+        else if (single.bid_count > 0 && now - single.end_time > 3600000) {
+          // eBay ne rend plus l'enchère : seul reste le dernier prix vu par le Pi. Une enchère monte
+          // surtout à la fin : vu plus de 6 h avant la fin, ce prix n'est pas le prix de vente.
+          // 5 déc. 2026 : la vente est alors écartée (« Inclure » dans Ventes détectées si besoin).
+          const ageH = single.last_seen ? (single.end_time - single.last_seen) / 3600000 : Infinity;
+          if (ageH > AUCTION_STALE_HOURS) {
+            await dbRun("UPDATE tracked_listings SET status = 'rejected', reject_reason = ?, sold_at = ? WHERE id = ?",
+              [`prix final non confirmé (dernier prix vu ${Number.isFinite(ageH) ? Math.round(ageH) + ' h' : 'longtemps'} avant la fin)`, single.end_time, single.id]);
+            console.log(`🚫 Vente ebay-enchere écartée : "${single.card_name}" ${Number(single.price).toFixed(2)} € (prix final non confirmé)`);
+          } else await recordListingSale(single, single.price, single.end_time, 'ebay-enchere');
+        }
       } else {
         const kind = await applyFixedPriceState(single, st);
         if (singleKind === 'disparue') countSweepRead(kind);
@@ -6119,7 +6312,7 @@ app.post('/api/detected/:id/include', requireAdmin, async (req, res) => {
                  VALUES (?,?,?,?,?,?,?,?,?,?,?,1)`,
       [row.card_name, row.card_number || '', row.title || '', row.price, row.currency || '€', ddmmyyyy(row.sold_at || Date.now()), row.url, row.image || '', row.condition || '', 'FR', detSaleSource(row)]);
     await dbRun('UPDATE sold_items SET manual = 1, excluded = 0 WHERE (link = ? OR link GLOB ?) AND card_name = ?', [row.url, row.url + '#v*', row.card_name]);
-    invalidatePricesCache();
+    invalidatePricesCache(row.card_number || '');
     console.log(`✋ Vente incluse à la main : "${row.card_name}" ${Number(row.price).toFixed(2)} € (écartée pour : ${row.reject_reason || '?'})`);
     res.json({ success: true });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
@@ -6131,7 +6324,7 @@ app.post('/api/detected/:id/exclude', requireAdmin, async (req, res) => {
     if (!row || row.status !== 'sold') return res.json({ success: false, error: 'Vente introuvable ou déjà écartée' });
     await dbRun("UPDATE tracked_listings SET status = 'rejected', manual = 2, reject_reason = COALESCE(reject_reason, 'écartée à la main') WHERE id = ?", [row.id]);
     await dbRun('UPDATE sold_items SET excluded = 1, manual = 0 WHERE (link = ? OR link GLOB ?) AND card_name = ?', [row.url, row.url + '#v*', row.card_name]);
-    invalidatePricesCache();
+    invalidatePricesCache(row.card_number || '');
     console.log(`✋ Vente écartée à la main : "${row.card_name}" ${Number(row.price).toFixed(2)} €`);
     res.json({ success: true });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
@@ -6142,7 +6335,7 @@ app.post('/api/detected/:id/unexclude', requireAdmin, async (req, res) => {
     if (!row || row.manual !== 2) return res.json({ success: false, error: 'Cette vente n\'a pas été écartée à la main' });
     await dbRun("UPDATE tracked_listings SET status = 'sold', manual = 0, reject_reason = NULL WHERE id = ?", [row.id]);
     await dbRun('UPDATE sold_items SET excluded = 0 WHERE (link = ? OR link GLOB ?) AND card_name = ?', [row.url, row.url + '#v*', row.card_name]);
-    invalidatePricesCache();
+    invalidatePricesCache(row.card_number || '');
     res.json({ success: true });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
@@ -6152,7 +6345,7 @@ app.post('/api/detected/:id/uninclude', requireAdmin, async (req, res) => {
     if (!row || !row.manual) return res.json({ success: false, error: 'Cette vente n\'a pas été incluse à la main' });
     await dbRun("UPDATE tracked_listings SET status = 'rejected', manual = 0 WHERE id = ?", [row.id]);
     await dbRun('DELETE FROM sold_items WHERE (link = ? OR link GLOB ?) AND card_name = ? AND manual = 1', [row.url, row.url + '#v*', row.card_name]);
-    invalidatePricesCache();
+    invalidatePricesCache(row.card_number || '');
     console.log(`↩️ Inclusion manuelle annulée : "${row.card_name}" ${Number(row.price).toFixed(2)} €`);
     res.json({ success: true });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
@@ -6475,7 +6668,10 @@ async function runTaskCards(task) {
           [task.id, cardEntry, JSON.stringify(ebayData.results || []), stats.avg, stats.median, stats.min, stats.max, stats.count, stats.currency]
         ).catch(err => console.error('task_results save erreur:', err.message));
       }
-      if (ebayData.results?.length) {
+      // 5 déc. 2026 : repli Browse API = annonces EN COURS, pas des ventes → jamais dans sold_items
+      // (même garde-fou que le Suivi et les séries ; sinon le lien est pris et la vraie vente ignorée)
+      const isRealSale = ebayData.method && ebayData.method !== 'browse';
+      if (isRealSale && ebayData.results?.length) {
         await storeSoldItems(cardName, cardNumber, ebayData.results, ebayData.method || 'task');
         if (task.autoSave) {
           const stats = computeStats(ebayData.results);
