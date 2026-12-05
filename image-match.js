@@ -159,8 +159,21 @@ if (!isMainThread && workerData && workerData.imageMatchWorker) {
 
 // ── Côté serveur : un worker persistant, une comparaison à la fois ──
 const JOB_TIMEOUT_MS = 60000;
-let _worker = null, _workerBroken = 0, _seq = 0, _current = null;
+// 6 déc. 2026 : OpenCV garde ~100 Mo dans le worker. Sur le Pi (1 Go), cette mémoire poussait le
+// reste vers la mémoire d'échange (carte SD) et figeait le site. Le worker est arrêté après
+// 3 min sans comparaison et relancé à la suivante (chargement en arrière-plan, mêmes scores).
+const WORKER_IDLE_MS = 3 * 60000;
+let _worker = null, _workerBroken = 0, _seq = 0, _current = null, _idleTimer = null;
 const _queue = [];
+function armIdleStop() {
+  clearTimeout(_idleTimer);
+  _idleTimer = setTimeout(() => {
+    if (_current || _queue.length || !_worker) return;
+    const w = _worker; _worker = null; // retiré avant terminate : arrêt voulu, non compté comme panne
+    w.terminate().catch(() => {});
+  }, WORKER_IDLE_MS);
+  _idleTimer.unref?.();
+}
 
 function startWorker() {
   const w = new Worker(__filename, { workerData: { imageMatchWorker: true } });
@@ -185,7 +198,9 @@ function startWorker() {
 }
 
 function pump() {
+  if (!_current && !_queue.length) { if (_worker) armIdleStop(); return; }
   if (_current || !_queue.length) return;
+  clearTimeout(_idleTimer);
   const job = _queue.shift();
   if (!_worker) {
     try { if (_workerBroken < 5) _worker = startWorker(); } catch (e) { _workerBroken = 99; console.error('⚠️ worker image-match impossible :', e.message); }
