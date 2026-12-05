@@ -1,3 +1,9 @@
+// ─── VITESSE SUR LE PI (6 déc. 2026) ─────────────────────────────────────────────
+// Node n'a que 4 fils pour la base SQLite, la lecture des fichiers, la compression et les
+// sessions. Une longue lecture de la base (relevés eBay/Vinted) occupait les 4 : même
+// /api/discord-status attendait 40 à 80 s. 16 fils (quelques Mo de mémoire en plus) :
+// une lecture lente n'empêche plus le reste du site de répondre. À fixer avant tout require.
+process.env.UV_THREADPOOL_SIZE = process.env.UV_THREADPOOL_SIZE || '16';
 const express = require('express');
 const cors = require('cors');
 const axios = require('axios');
@@ -197,7 +203,47 @@ app.use((req, res, next) => {
       .concat(_recentDone.filter(r => r.t1 >= since).map(r => `${r.label} (finie, ${r.t1 - r.t0} ms)`));
     const tasks = Object.values(_health.crawlers).filter(c => c.active && c.active.size).map(c => c.key);
     console.log(`⏱ Blocage ${Math.round(lag)} ms · requêtes : ${reqs.join(', ') || 'aucune'} · tâches de fond : ${tasks.join(', ') || 'aucune'}`);
+    if (lag > _blockWorst) _blockWorst = lag;
   }, TICK).unref();
+}
+// ── Boîte noire des blocages (6 déc. 2026) ──────────────────────────────────────────
+// Le journal disait QUAND le Pi se figeait, pas QUOI. Un relevé d'activité V8 léger (1 point
+// toutes les 20 ms) tourne par fenêtres de 60 s ; si la fenêtre a contenu un blocage de plus de
+// 1,5 s, les fonctions qui ont occupé le processeur sont écrites au journal (« 🔬 »).
+// « (garbage collector) » = nettoyage mémoire ; peu de calcul pendant un long blocage = attente
+// du système (mémoire d'échange, carte SD). Rien n'est envoyé ailleurs. PROFIL_BLOCAGES=0 : coupé.
+var _blockWorst = 0;
+if (process.env.PROFIL_BLOCAGES !== '0') {
+  try {
+    const inspector = require('inspector');
+    const ses = new inspector.Session();
+    ses.connect();
+    const post = (m, p) => new Promise((ok, ko) => ses.post(m, p || {}, (e, r) => e ? ko(e) : ok(r)));
+    const start = () => post('Profiler.enable').then(() => post('Profiler.setSamplingInterval', { interval: 20000 }))
+      .then(() => post('Profiler.start')).then(() => { _blockWorst = 0; });
+    start().catch(() => {});
+    setInterval(async () => {
+      try {
+        if (_blockWorst <= 1500) { await post('Profiler.stop'); await start(); return; }
+        const worst = _blockWorst;
+        const { profile } = await post('Profiler.stop');
+        await start();
+        const self = new Map(); let busy = 0, total = 0;
+        const byId = new Map(profile.nodes.map(n => [n.id, n]));
+        profile.samples.forEach((id, i) => {
+          const dt = (profile.timeDeltas[i] || 0) / 1000, n = byId.get(id), f = n.callFrame;
+          total += dt;
+          if (f.functionName === '(idle)') return;
+          busy += dt;
+          const k = `${f.functionName || '(anonyme)'} ${String(f.url).split(/[\/\\]/).pop()}${f.lineNumber >= 0 ? ':' + (f.lineNumber + 1) : ''}`;
+          self.set(k, (self.get(k) || 0) + dt);
+        });
+        const top = [...self].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, ms]) => `${k} ${Math.round(ms)} ms`);
+        console.log(`🔬 Fenêtre de 60 s avec un blocage de ${Math.round(worst)} ms : calcul ${Math.round(busy)} ms`
+          + ` sur ${Math.round(total)} ms · ${top.join(' · ')}`);
+      } catch { /* relevé indisponible : rien à faire */ }
+    }, 60000).unref();
+  } catch (e) { console.error('boîte noire des blocages :', e.message); }
 }
 // trust proxy seulement si on est derrière un vrai reverse proxy (ngrok, Cloudflare, etc.)
 // En dev local pur, désactiver pour éviter le spoofing de X-Forwarded-For
@@ -354,6 +400,17 @@ db.serialize(() => {
   db.run('PRAGMA busy_timeout = 5000');
   db.run('PRAGMA cache_size = -8000');
 });
+// Petits index partiels (6 déc. 2026) pour deux lectures faites toutes les 5 à 40 s, qui parcouraient
+// toutes les annonces en ligne (~265 000) faute d'index adapté : prochaine annonce Vinted à vérifier,
+// et annonces eBay à plusieurs exemplaires à relire. Utilisés seulement une fois créés.
+const _idxReady = { vintedCheck: false, multiQty: false };
+setTimeout(() => {
+  db.run(`CREATE INDEX IF NOT EXISTS idx_tl_vinted_check ON tracked_listings (checked_at) WHERE source = 'vinted' AND status = 'active'`,
+    e => { if (e) console.error('index Vinted :', e.message); else _idxReady.vintedCheck = true;
+      db.run(`CREATE INDEX IF NOT EXISTS idx_tl_multi_qty ON tracked_listings (checked_at)
+              WHERE source = 'ebay' AND status = 'active' AND end_time IS NULL AND prio = 0 AND avail_qty > 1`,
+        e2 => { if (e2) console.error('index exemplaires :', e2.message); else _idxReady.multiQty = true; }); });
+}, 20000);
 
 db.run(`CREATE TABLE IF NOT EXISTS analyses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -421,6 +478,30 @@ async function storeSoldItems(cardName, cardNumber, items, source='finding') {
 }
 
 const dbAll = (sql, p=[]) => new Promise((res,rej) => db.all(sql, p, (e,r) => e ? rej(e) : res(r)));
+// ── Connexion de lecture pour les gros parcours de fond (6 déc. 2026) ──────────────────────
+// SQLite ne traite qu'une requête à la fois par connexion : pendant qu'une tâche de fond relisait
+// des centaines de milliers d'annonces, chaque page du site attendait derrière (jusqu'à 1 min sur
+// le Pi). Ces lectures passent par une 2e connexion en lecture seule : en mode WAL, elles tournent
+// à côté de celles du site sans le bloquer et voient les mêmes données. Si elle ne s'ouvre pas,
+// repli sur la connexion principale (comportement d'avant).
+let _dbBg = null, _dbBgFailed = false;
+function dbBgConn() {
+  if (_dbBg || _dbBgFailed) return _dbBg;
+  try {
+    _dbBg = new sqlite3.Database(path.join(__dirname, 'prices.db'), sqlite3.OPEN_READONLY, err => {
+      if (err) { console.error('BDD lecture de fond :', err.message); _dbBgFailed = true; _dbBg = null; }
+    });
+    _dbBg.run('PRAGMA busy_timeout = 5000');
+    _dbBg.run('PRAGMA cache_size = -2000');
+  } catch (e) { _dbBgFailed = true; _dbBg = null; }
+  return _dbBg;
+}
+const dbBgGet = (sql, p = []) => dbBgAll(sql, p).then(r => r[0]);
+const dbBgAll = (sql, p = []) => {
+  const c = dbBgConn();
+  if (!c) return dbAll(sql, p);
+  return new Promise((res, rej) => c.all(sql, p, (e, r) => e ? (/SQLITE_(CANTOPEN|NOTADB|CORRUPT|READONLY)/.test(e.message) ? dbAll(sql, p).then(res, rej) : rej(e)) : res(r)));
+};
 
 // Message d'erreur renvoyé aux pages : les détails techniques (base de données,
 // chemins de fichiers, erreurs réseau internes, bugs JS) restent dans le journal
@@ -472,8 +553,19 @@ for (const e of REPRINTS) for (const o of e.originals || []) {
 }
 // Réimpression visée par un titre, d'après le numéro trouvé dans le titre (ou celui de la carte) :
 // une entrée de reprints.json, 'ambiguous' (mot générique, deux réimpressions possibles), ou null.
+// Résultat gardé en mémoire par (titre, numéro) : le calcul des cotes repose la même question
+// des milliers de fois (6 déc. 2026). Fonction pure de ses deux arguments : mêmes réponses.
+const _rpTargetMemo = new Map();
 function reprintTargetOf(title, cardNumber = '') {
   if (!REPRINTS.length || !title) return null;
+  const mk = title + '\u0001' + cardNumber;
+  if (_rpTargetMemo.has(mk)) return _rpTargetMemo.get(mk);
+  if (_rpTargetMemo.size > 30000) _rpTargetMemo.clear();
+  const r = reprintTargetOfRaw(title, cardNumber);
+  _rpTargetMemo.set(mk, r);
+  return r;
+}
+function reprintTargetOfRaw(title, cardNumber) {
   const found = String(title).match(/([A-Za-z]*\d+)\s*\/\s*([A-Za-z]*\d+)/);
   const num = found ? rpNum(`${found[1]}/${found[2]}`) : (cardNumber ? rpNum(cardNumber) : null);
   const cands = num ? RP_BY_ORIG.get(num) : null;
@@ -492,7 +584,16 @@ function reprintTargetOf(title, cardNumber = '') {
   if (generic) return named.length === 1 ? named[0] : 'ambiguous';
   return null;
 }
-const reprintEntryFor = (cardName, cardNumber) => REPRINTS.find(e => rpNum(e.number) === rpNum(cardNumber) && rpFirstWord(e.name) === rpFirstWord(cardName));
+// 6 déc. 2026 : index par numéro (avant : toute la liste relue pour chacune des 20 000 cartes du calcul des cotes).
+// Même résultat : première entrée de reprints.json (dans l'ordre du fichier) au même numéro et au même premier mot.
+const RP_BY_NUM = new Map();
+for (const e of REPRINTS) { const k = rpNum(e.number); (RP_BY_NUM.get(k) || RP_BY_NUM.set(k, []).get(k)).push(e); }
+const reprintEntryFor = (cardName, cardNumber) => {
+  const list = RP_BY_NUM.get(rpNum(cardNumber));
+  if (!list) return undefined;
+  const w = rpFirstWord(cardName);
+  return list.find(e => rpFirstWord(e.name) === w);
+};
 const hasReprintOf = cardNumber => RP_BY_ORIG.has(rpNum(cardNumber));
 
 // french : true si l'on sait déjà que la carte existe en français (catalogue TCGdex FR)
@@ -1211,7 +1312,7 @@ try { const j = JSON.parse(fs.readFileSync(ASK_STATS_FILE, 'utf8')); _askStats =
 async function refreshAskStats() {
   const t0 = Date.now();
   // Une ligne par carte (prix concaténés) : pas de chargement des 260 000 annonces en mémoire
-  const rows = await dbAll(`SELECT card_name, card_number, group_concat(price) AS ps FROM tracked_listings
+  const rows = await dbBgAll(`SELECT card_name, card_number, group_concat(price) AS ps FROM tracked_listings
                             WHERE source = 'ebay' AND status = 'active' AND end_time IS NULL AND price > 0
                             GROUP BY card_name, card_number`);
   const map = new Map();
@@ -4212,6 +4313,7 @@ async function nextReevalVintedRow() {
   return null;
 }
 
+let _vintedExpireAt = 0;
 async function checkVintedSales() {
   // Lecture légère par requête HTTP (19 oct. 2026) : plus besoin d'attendre Chromium
   if (_vintedSalesChecking) return;
@@ -4228,9 +4330,13 @@ async function checkVintedSales() {
     const goneRow = await nextVintedGoneRow();
     if (goneRow) { await recheckVintedGone(goneRow); return; }
     const now = Date.now();
-    await dbRun(`UPDATE tracked_listings SET status = 'expired' WHERE status = 'active' AND first_seen < ?`, [now - LISTING_MAX_AGE_MS]);
+    // Écriture faite toutes les 40 s avant ; toutes les 10 min suffisent (annonces de plusieurs mois)
+    if (now - _vintedExpireAt > 10 * 60000) {
+      _vintedExpireAt = now;
+      await dbRun(`UPDATE tracked_listings SET status = 'expired' WHERE status = 'active' AND first_seen < ?`, [now - LISTING_MAX_AGE_MS]);
+    }
     let row = await dbGet(
-      `SELECT * FROM tracked_listings WHERE source = 'vinted' AND status = 'active'
+      `SELECT * FROM tracked_listings ${_idxReady.vintedCheck ? 'INDEXED BY idx_tl_vinted_check' : ''} WHERE source = 'vinted' AND status = 'active'
        AND (checked_at IS NULL OR checked_at < ?) AND first_seen < ?
        ORDER BY checked_at IS NOT NULL, checked_at LIMIT 1`, [now - VINTED_RECHECK_MS, now - VINTED_RECHECK_MS]);
     if (!row) return;
@@ -5001,6 +5107,7 @@ setInterval(() => checkGalleryRescanDone().catch(() => {}), 10 * 60000);
 // Priorité des annonces recalculée toutes les 30 min : seules les cartes encore suivies
 // (Suivi, alertes Vinted, cartes analysées) gardent la priorité 1 ; une carte retirée du
 // Suivi repasse au même rang que les séries (20 oct. 2026, demande du user).
+let _prioSig = null, _prioMaxId = 0, _prioFullAt = 0;
 async function refreshListingPriorities() {
   try {
     const followed = await followedCards();
@@ -5011,11 +5118,18 @@ async function refreshListingPriorities() {
     // mesuré sur le Pi). Mêmes annonces, mêmes décisions.
     const isFollowed = sameCardMatcher(followed);
     const changes = [];
-    let lastId = 0, slice = performance.now();
+    // 6 déc. 2026 : relire les ~265 000 annonces (94 Mo sur la carte SD) toutes les 30 min figeait le
+    // Pi. La priorité d'une annonce ne dépend que de la liste des cartes suivies : si elle n'a pas
+    // changé depuis le dernier passage, seules les annonces ajoutées depuis sont examinées.
+    // Liste changée (ou 1er passage après démarrage) : tout est relu, comme avant. Mêmes décisions.
+    const sig = JSON.stringify(followed.map(c => [c.name, c.number]));
+    // + un passage complet par 24 h (annonces remises en ligne ou renommées entre-temps)
+    const full = sig !== _prioSig || Date.now() - _prioFullAt > 24 * 3600000;
+    let lastId = full ? 0 : _prioMaxId, slice = performance.now();
     for (;;) {
       // NOT INDEXED : parcours par plage d'id (clé primaire) ; sinon SQLite prend l'index (status)
       // et retrie les 120 000 annonces à chaque paquet (6,8 s au lieu de 0,3 s sur le PC)
-      const rows = await dbAll(`SELECT id, card_name, card_number, prio FROM tracked_listings NOT INDEXED
+      const rows = await dbBgAll(`SELECT id, card_name, card_number, prio FROM tracked_listings NOT INDEXED
                                 WHERE source = 'ebay' AND status = 'active' AND id > ? ORDER BY id LIMIT 5000`, [lastId]);
       if (!rows.length) break;
       for (const r of rows) {
@@ -5026,6 +5140,8 @@ async function refreshListingPriorities() {
       lastId = rows[rows.length - 1].id;
       await new Promise(res => setImmediate(res)); slice = performance.now();
     }
+    _prioSig = sig; _prioMaxId = Math.max(_prioMaxId, lastId);
+    if (full) _prioFullAt = Date.now();
     if (!changes.length) return;
     await withDbTransaction(async () => { for (const [id, p] of changes) await dbRun('UPDATE tracked_listings SET prio = ? WHERE id = ?', [p, id]); });
     console.log(`↕️ Priorité des annonces mise à jour : ${changes.filter(c => c[1] === 1).length} en priorité, ${changes.filter(c => c[1] === 0).length} au rang des séries`);
@@ -5302,7 +5418,8 @@ async function checkNextEbaySale() {
     // 9 nov. 2026 : annonces à plusieurs exemplaires (une vente ne les fait pas disparaître des
     // recherches) relues tous les 5 jours ; puis celles qu'aucun balayage récent n'a revues
     // (une annonce vue par un balayage il y a moins de 3 jours est encore en ligne) ; puis le reste.
-    if (!rows.length) rows = await dbAll(`SELECT * FROM tracked_listings WHERE source = 'ebay' AND status = 'active' AND end_time IS NULL AND prio = 0
+    if (!rows.length) rows = await dbAll(`SELECT * FROM tracked_listings ${_idxReady.multiQty ? 'INDEXED BY idx_tl_multi_qty' : ''}
+                                          WHERE source = 'ebay' AND status = 'active' AND end_time IS NULL AND prio = 0
                                           AND avail_qty > 1 AND checked_at < ? ORDER BY checked_at LIMIT ?`,
                                          [now - EBAY_MULTI_QTY_RECHECK_MS, EBAY_BATCH_SIZE]);
     if (!rows.length) rows = await dbAll(`SELECT * FROM tracked_listings WHERE source = 'ebay' AND status = 'active' AND end_time IS NULL AND prio = 0
@@ -5959,13 +6076,13 @@ async function searchEbayPlaywright({ cardName, cardNumber='', country='FR', max
       rawResults.push({ title: item.title, price, date: item.date, link: item.link, img: item.img, condition: item.cond, condFull: item.condFull || '' });
     }
 
-    // HTML de secours pour debug
-    const html = await page.content();
-    const $ = cheerio.load(html);
-
     console.log(`🎭 Playwright HTML : ${rawResults.length} annonces brutes`);
 
     if (rawResults.length === 0) {
+      // HTML de secours pour debug : relu seulement s'il n'y a aucun résultat (6 déc. 2026 : avant,
+      // la page entière était analysée à chaque recherche, plusieurs secondes de blocage sur le Pi)
+      const html = await page.content();
+      const $ = cheerio.load(html);
       // Debug : compter les sélecteurs candidats pour diagnostiquer
       const sItemCount     = $('[class*="s-item"]').length;
       const liCount        = $('li[id^="item"]').length;
@@ -7220,6 +7337,7 @@ async function nextDueSeriesCard() {
 // Carte sans réponse (pause/blocage eBay, erreur) : elle reste due ; pour une erreur hors
 // blocage, on ne la retente pas avant 30 min pour ne pas boucler dessus.
 const _seriesRetryAfter = new Map();
+let _seriesScrapeFails = 0, _seriesScrapePauseUntil = 0;
 async function runSeriesCard(r) {
   try {
     const probe = {};
@@ -7227,9 +7345,16 @@ async function runSeriesCard(r) {
     const answered = probe.pwAnswered || ebayData.cached || ebayData.method === 'playwright-sold';
     if (!answered) {
       if (!cbShouldSkip('playwright')) _seriesRetryAfter.set(r.card_key, Date.now() + 30 * 60000);
-      console.log(`⏳ Série auto « ${r.set_name} » : ${r.card_name} ${r.card_number} sans réponse d'eBay, remise en attente`);
+      // 6 déc. 2026 : la page des ventes eBay refuse le Pi depuis le 11/11 ; chaque essai lançait
+      // Chromium (~200 Mo, Pi figé jusqu'à 1 min) une fois par heure pour rien. Essais suivants
+      // espacés : 1 h, 2 h, 4 h… jusqu'à 24 h ; retour au rythme normal dès qu'eBay répond.
+      _seriesScrapeFails++;
+      _seriesScrapePauseUntil = Date.now() + Math.min(24 * 3600000, 3600000 * 2 ** (_seriesScrapeFails - 1));
+      console.log(`⏳ Série auto « ${r.set_name} » : ${r.card_name} ${r.card_number} sans réponse d'eBay, remise en attente`
+        + ` (prochain essai des séries vers ${new Date(_seriesScrapePauseUntil).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' })})`);
       return;
     }
+    _seriesScrapeFails = 0; _seriesScrapePauseUntil = 0;
     _seriesRetryAfter.delete(r.card_key);
     await dbRun('UPDATE auto_series_cards SET last_run = ? WHERE card_key = ?', [Date.now(), r.card_key]);
     const isRealSale = ebayData.method && ebayData.method !== 'browse' && ebayData.results?.length;
@@ -7278,6 +7403,7 @@ setInterval(healthTask('suivi-auto', async () => {
     // Page des ventes = bonus pour les séries (la vraie source est le repérage par l'API) :
     // au plus une carte toutes les 6 min, pour limiter les blocages
     if (now - _seriesScrapeLastAt < SERIES_SCRAPE_MIN_GAP) return;
+    if (now < _seriesScrapePauseUntil) return; // page des ventes refusée aux derniers essais
     const card = await nextDueSeriesCard();
     if (!card) return;
     _trackingAutoLastAt = now; _seriesScrapeLastAt = now;
@@ -7293,7 +7419,7 @@ async function rotationStats() {
   const day = Date.now() - 86400000;
   // 22 nov. 2026 : read24 compte toutes les lectures du jour (avant : seulement celles restées en ligne,
   // ni les ventes ni les retirées), et le rythme réel est celui du balayage (200 annonces par appel)
-  const r = await dbGet(`SELECT SUM(status = 'active') AS fixed, SUM(checked_at > ?) AS read24,
+  const r = await dbBgGet(`SELECT SUM(status = 'active') AS fixed, SUM(checked_at > ?) AS read24,
                                 SUM(status = 'active' AND sweep_seen > ?) AS swept3,
                                 SUM(status = 'sold' AND sold_at > ?) AS sold24
                          FROM tracked_listings WHERE source = 'ebay' AND end_time IS NULL AND prio = 0`, [day, Date.now() - SWEEP_FRESH_MS, day]);
@@ -8054,7 +8180,7 @@ async function refreshEbayDeals() {
         }
     };
     for (let last = 0; ;) {
-      const rows = await dbAll(
+      const rows = await dbBgAll(
         `SELECT rowid AS rid, id, card_name, card_number, title, price, url, image, bid_count, end_time, last_seen, checked_at, condition
          FROM tracked_listings WHERE rowid > ? AND +status = 'active' AND +source = 'ebay' AND +price > 0   -- « + » : parcours par rowid, pas d'index ni de tri
            AND max(coalesce(last_seen, 0), coalesce(checked_at, 0)) >= ?
@@ -8376,7 +8502,7 @@ async function computeMarket() {
     if (c) { const s = bySet.get(c.set_id) || bySet.set(c.set_id, { setId: c.set_id, setName: c.set_name, sales: 0, cards: 0 }).get(c.set_id); s.sales += g.n; s.cards++; }
   }
   // Plus rapides : annonces suivies vendues en 60 jours
-  const sold = await dbAll(`SELECT card_name, card_number, title, first_seen, sold_at FROM tracked_listings
+  const sold = await dbBgAll(`SELECT card_name, card_number, title, first_seen, sold_at FROM tracked_listings
                             WHERE status = 'sold' AND sold_at > ? AND first_seen > 0`, [Date.now() - 60 * 86400000]);
   const speed = new Map();
   for (const r of sold) {
