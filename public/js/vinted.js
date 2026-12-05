@@ -57,6 +57,17 @@ async function getVintedChannels() {
   return _vintedChannels;
 }
 
+// Alertes reliées à la cote (5 déc. 2026) : prix max = X % de la cote, recalculé chaque nuit
+const VW_COTE_PCTS = [50, 60, 70, 80, 90, 100];
+function vwCotePctOptions(cur) {
+  return `<option value="">Prix max fixe</option>` + VW_COTE_PCTS.map(p => `<option value="${p}"${cur == p ? ' selected' : ''}>${p} % de la cote</option>`).join('');
+}
+function vwCoteMeta(w) {
+  if (!w.cote_pct) return '';
+  const kind = w.cote_kind === 'indicatif' ? ' indicative' : '';
+  return ` (${w.cote_pct} % de la cote${kind} ${fmtEur(w.cote_value)}${w.cote_variant && w.cote_variant !== 'Normale' ? ', ' + escHtml(w.cote_variant) : ''}, recalculé chaque nuit)`;
+}
+
 function renderVintedTab() {
   const el = document.getElementById('vintedContent');
   if (!el) return;
@@ -83,6 +94,7 @@ function renderVintedTab() {
           <div class="goal-form-field"><label>Prix max (€)</label><input type="number" id="vwMaxPrice" placeholder="50" min="0" step="0.5"></div>
           <div class="goal-form-field"><label>Salon Discord <span style="opacity:.4;font-size:11px">(opt.)</span></label><select id="vwChannel"><option value="">— Aucun —</option></select></div>
         </div>
+        <div class="goal-form-field"><label>Ou prix max relié à la cote <span style="opacity:.4;font-size:11px">(recalculé chaque nuit, carte du catalogue, toutes les 15 min au plus)</span></label><select id="vwCotePct" onchange="document.getElementById('vwMaxPrice').disabled=!!this.value">${vwCotePctOptions('')}</select></div>
         <div class="vinted-form-row">
           <div class="goal-form-field"><label>Fréquence de recherche (sec) <span style="opacity:.4;font-size:11px">(mini 15)</span></label><input type="number" id="vwCheckInterval" value="900" min="15" step="1"></div>
           <div class="toggle-row"><span class="toggle-label">Me ping sur Discord</span><label class="tog"><input type="checkbox" id="vwPingOnAlert"><span class="tog-sl"></span></label></div>
@@ -109,7 +121,7 @@ function renderVintedTab() {
       </div>
     </div>
 
-    <div class="vinted-section-title">Alertes actives (${_vintedWatches.length})</div>
+    <div class="vinted-section-title">Alertes (${_vintedWatches.length}, dont ${_vintedWatches.filter(w => w.enabled).length} actives sur 20 au maximum)</div>
     <div class="vinted-watches-list" id="vintedWatchesList">
       ${_vintedWatches.length ? _vintedWatches.map(renderVintedWatch).join('') : '<div class="goals-empty" style="padding:24px">Aucune alerte configurée</div>'}
     </div>
@@ -403,7 +415,7 @@ function renderVintedWatch(w) {
           ${img}
           <div class="vinted-watch-info">
             <div class="vinted-watch-name">${escHtml(w.card_name)}${w.card_number ? ' <span class="vinted-watch-num">#' + escHtml(w.card_number) + '</span>' : ''}</div>
-            <div class="vinted-watch-meta">${w.min_price != null ? `entre ${fmtEur(w.min_price)} et ${fmtEur(w.max_price)}` : `sous ${fmtEur(w.max_price)}`} · toutes les ${formatVintedInterval(w.check_interval_seconds)}${w.channel_id ? ' · Discord actif' : ''}${w.ping_on_alert ? ' · 📣 Ping actif' : ''}</div>
+            <div class="vinted-watch-meta">${w.min_price != null ? `entre ${fmtEur(w.min_price)} et ${fmtEur(w.max_price)}` : `sous ${fmtEur(w.max_price)}`}${vwCoteMeta(w)} · toutes les ${formatVintedInterval(w.check_interval_seconds)}${w.channel_id ? ' · Discord actif' : ''}${w.ping_on_alert ? ' · 📣 Ping actif' : ''}</div>
           </div>
         </div>
         <div class="vinted-watch-actions" onclick="event.stopPropagation()">
@@ -436,7 +448,8 @@ function renderVintedWatchEdit(w) {
       <div class="goal-form-field"><label>Nom de la carte</label><input type="text" id="vwEditName${w.id}" value="${escHtml(w.card_name)}"></div>
       <div class="goal-form-field"><label>N° <span style="opacity:.4;font-size:11px">(opt.)</span></label><input type="text" id="vwEditNumber${w.id}" value="${escHtml(w.card_number || '')}"></div>
       <div class="goal-form-field"><label>Prix mini (€) <span style="opacity:.4;font-size:11px">(opt.)</span></label><input type="number" id="vwEditMinPrice${w.id}" value="${w.min_price ?? ''}" min="0" step="0.5"></div>
-      <div class="goal-form-field"><label>Prix max (€)</label><input type="number" id="vwEditPrice${w.id}" value="${w.max_price}" min="0" step="0.5"></div>
+      <div class="goal-form-field"><label>Prix max (€)</label><input type="number" id="vwEditPrice${w.id}" value="${w.max_price}" min="0" step="0.5"${w.cote_pct ? ' disabled' : ''}></div>
+      <div class="goal-form-field"><label>Prix max relié à la cote</label><select id="vwEditCotePct${w.id}" onchange="document.getElementById('vwEditPrice${w.id}').disabled=!!this.value">${vwCotePctOptions(w.cote_pct || '')}</select></div>
       <div class="goal-form-field"><label>Salon Discord</label><select id="vwEditChannel${w.id}"><option value="">— Aucun —</option></select></div>
       <div class="goal-form-field"><label>Fréquence (sec) <span style="opacity:.4;font-size:11px">(mini 15)</span></label><input type="number" id="vwEditCheckInterval${w.id}" value="${w.check_interval_seconds || 900}" min="15" step="1"></div>
       <div class="toggle-row"><span class="toggle-label">Me ping sur Discord</span><label class="tog"><input type="checkbox" id="vwEditPingOnAlert${w.id}" ${w.ping_on_alert ? 'checked' : ''}><span class="tog-sl"></span></label></div>
@@ -461,15 +474,17 @@ async function saveVintedWatchEdit(id) {
   const referenceImage = document.getElementById(`vwEditImage${id}`).value.trim();
   const checkIntervalSeconds = document.getElementById(`vwEditCheckInterval${id}`).value;
   const pingOnAlert = document.getElementById(`vwEditPingOnAlert${id}`).checked;
-  if (!cardName || !maxPrice) { toast('Nom et prix max requis', 'err'); return; }
+  const cotePct = document.getElementById(`vwEditCotePct${id}`).value;
+  if (!cardName || (!maxPrice && !cotePct)) { toast('Nom et prix max requis', 'err'); return; }
   if (pingOnAlert && !_vintedPingConfig?.discordUserId) { toast("Renseigne d'abord ton ID Discord pour activer le ping", 'err'); return; }
   const res = await fetch(`/api/vinted-watches/${id}`, {
     method: 'PATCH', credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cardName, cardNumber, minPrice, maxPrice, channelId, referenceImage, checkIntervalSeconds, pingOnAlert })
+    body: JSON.stringify({ cardName, cardNumber, minPrice, maxPrice, channelId, referenceImage, checkIntervalSeconds, pingOnAlert, cotePct })
   }).then(r => r.json()).catch(() => ({ success: false }));
   if (res.success) {
     const bits = [];
+    if (cotePct && res.maxPrice) bits.push(`prix max ${fmtEur(res.maxPrice)}`);
     if (res.pruned) bits.push(`${res.pruned} masquée${res.pruned > 1 ? 's' : ''} (hors fourchette)`);
     if (res.restored) bits.push(`${res.restored} restaurée${res.restored > 1 ? 's' : ''}`);
     toast(bits.length ? `✓ Alerte modifiée · ${bits.join(' · ')}` : '✓ Alerte modifiée');
@@ -585,15 +600,16 @@ async function createVintedWatch() {
   const channelId = document.getElementById('vwChannel').value;
   const checkIntervalSeconds = document.getElementById('vwCheckInterval').value;
   const pingOnAlert = document.getElementById('vwPingOnAlert').checked;
-  if (!cardName || !maxPrice) { errEl.textContent = 'Nom de carte et prix max requis'; return; }
+  const cotePct = document.getElementById('vwCotePct').value;
+  if (!cardName || (!maxPrice && !cotePct)) { errEl.textContent = 'Nom de carte et prix max (ou % de la cote) requis'; return; }
   if (pingOnAlert && !_vintedPingConfig?.discordUserId) { errEl.textContent = "Renseigne d'abord ton ID Discord ci-dessous pour activer le ping"; return; }
   const res = await fetch('/api/vinted-watches', {
     method: 'POST', credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cardName, cardNumber, minPrice, maxPrice, channelId, referenceImage, checkIntervalSeconds, pingOnAlert })
+    body: JSON.stringify({ cardName, cardNumber, minPrice, maxPrice, channelId, referenceImage, checkIntervalSeconds, pingOnAlert, cotePct })
   }).then(r => r.json()).catch(() => ({ success: false }));
   if (res.success) {
-    toast('✓ Alerte créée');
+    toast(res.maxPrice ? `✓ Alerte créée, prix max ${fmtEur(res.maxPrice)}` : '✓ Alerte créée');
     _vwSelectedCard = null;
     _vwManualMode = false;
     await loadVintedTab();
@@ -603,7 +619,8 @@ async function createVintedWatch() {
 }
 
 async function toggleVintedWatch(id) {
-  await fetch(`/api/vinted-watches/${id}/toggle`, { method: 'PATCH', credentials: 'include' }).then(r => r.json()).catch(() => ({}));
+  const r = await fetch(`/api/vinted-watches/${id}/toggle`, { method: 'PATCH', credentials: 'include' }).then(r => r.json()).catch(() => ({}));
+  if (r.error) toast(r.error, 'err');
   await loadVintedTab();
 }
 
