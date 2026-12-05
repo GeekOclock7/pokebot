@@ -1,24 +1,41 @@
-/* ── NAVIGATION PAR SECTIONS (réorganisation du 20 oct. 2026) ──
-   4 sections : Prix, Collection, Veille, Ventes. Chaque onglet (.tab-btn) porte
-   data-sec ; la section active est posée sur <body data-sec="…"> et le CSS
-   n'affiche que les onglets de cette section. Planifier, Serveur, Comptes et
-   Discord passent par le menu du compte (section « menu » : aucun onglet visible).
-   Ce fichier se charge après les autres : il enveloppe switchTab() et les
-   ouvertures de panneaux admin sans modifier leur logique. */
+/* ── NAVIGATION PAR SECTIONS ──
+   Réorganisation du 5 déc. 2026 (remplace celle du 20 oct.) : 4 sections + Réglages.
+     accueil     Accueil (tableau de bord, accueil.js)
+     prix        « Cartes » : Analyser, Cotes et catalogue, Mes analyses (Historique + Base de données)
+     veille      Cartes suivies, Ventes détectées, Alertes Vinted, Radar restock, Analyses programmées
+     collection  « Mes cartes » : Objectifs, Mes tableaux, Mes ventes
+     reglages    menu du compte > Réglages : Santé des tâches, Serveur, Comptes, Discord
+   Les identifiants internes « prix » et « collection » sont gardés (CSS, préférences enregistrées).
+   Chaque onglet (.tab-btn) porte data-sec ; la section active est posée sur <body data-sec="…">
+   et le CSS n'affiche que les onglets de cette section.
+   Ce fichier se charge après les autres : il enveloppe switchTab() et les ouvertures de
+   panneaux sans modifier leur logique. */
 
-const NAV_SECTIONS = ['prix', 'collection', 'veille', 'ventes'];
+const NAV_SECTIONS = ['accueil', 'prix', 'veille', 'collection', 'reglages'];
+const NAV_OLD_SECTIONS = { ventes: 'collection', menu: 'accueil' };
 let _navLastTab = {};
 try { _navLastTab = JSON.parse(localStorage.getItem('pb-nav-tabs') || '{}') || {}; } catch {}
 
 function _navTabId(btn) {
-  return (btn?.getAttribute('onclick') || '').match(/switchTab\('([^']+)'/)?.[1] || '';
+  if (!btn) return '';
+  if (btn.dataset.tab) return btn.dataset.tab;
+  return ((btn.getAttribute('onclick') || '').match(/switchTab\('([^']+)'/)?.[1] || '').replace(/^idle-/, '');
 }
 function _navVisible(el) { return el && getComputedStyle(el).display !== 'none'; }
+function _navIsAdmin() { return typeof _currentUser !== 'undefined' && _currentUser?.role === 'admin'; }
+// Identifiant du volet selon l'écran affiché (accueil : ids préfixés « idle- »)
+function _navPid(id) {
+  const idle = !!document.getElementById('tab-idle-main');
+  const special = { analyse: idle ? 'idle-main' : 'analyse', hist: idle ? 'idle-hist' : 'historique' };
+  if (special[id]) return special[id];
+  return idle ? 'idle-' + id : id;
+}
+function _navBtn(dataTab) { return document.querySelector(`.tabs .tab-btn[data-tab="${dataTab}"]`); }
 
 // Met à jour l'interface (boutons de section, onglets visibles) sans changer d'onglet
 function applySectionUI(sec) {
   document.body.dataset.sec = sec;
-  if (NAV_SECTIONS.includes(sec)) { try { localStorage.setItem('pb-section', sec); } catch {} }
+  if (NAV_SECTIONS.includes(sec) && sec !== 'reglages') { try { localStorage.setItem('pb-section', sec); } catch {} }
   document.querySelectorAll('.sec-btn').forEach(b => {
     const on = b.dataset.sec === sec;
     b.classList.toggle('active', on);
@@ -34,30 +51,41 @@ function applySectionUI(sec) {
 
 // Change de section et ouvre son dernier onglet utilisé (ou le premier disponible)
 function setSection(sec) {
-  if (!NAV_SECTIONS.includes(sec)) sec = 'prix';
+  sec = NAV_OLD_SECTIONS[sec] || sec;
+  if (!NAV_SECTIONS.includes(sec)) sec = 'accueil';
+  // Section réservée à l'admin (Veille, Mes cartes, Réglages) pour un invité : retour à l'accueil
+  const secBtn = document.querySelector(`.sec-btn[data-sec="${sec}"]`);
+  if (secBtn && !_navVisible(secBtn)) sec = 'accueil';
+  if (sec === 'reglages' && !_navIsAdmin()) sec = 'accueil';
   document.body.dataset.sec = sec; // d'abord, pour que le CSS révèle les onglets de la section
   const btns = [...document.querySelectorAll(`.tabs .tab-btn[data-sec="${sec}"]`)].filter(_navVisible);
-  let btn = btns.find(b => b.classList.contains('active'))
-         || btns.find(b => _navTabId(b).replace(/^idle-/, '') === _navLastTab[sec])
+  const btn = btns.find(b => b.classList.contains('active'))
+         || btns.find(b => _navTabId(b) === _navLastTab[sec])
          || btns[0];
-  if (btn) {
-    const id = _navTabId(btn);
-    // Le catalogue s'ouvre dans un tiroir : on n'ouvre pas le tiroir tout seul en changeant de section
-    if (id.endsWith('catalogue')) switchTab(id, btn); else btn.click();
-  }
+  if (btn) btn.click();
   applySectionUI(sec);
   window.scrollTo({ top: 0 });
+}
+
+function _navRemember(sec, key) {
+  if (!sec || !key) return;
+  _navLastTab[sec] = key;
+  try { localStorage.setItem('pb-nav-tabs', JSON.stringify(_navLastTab)); } catch {}
 }
 
 // switchTab : la section suit l'onglet choisi (retour d'un panneau, relance depuis l'historique…)
 const _navOrigSwitchTab = switchTab;
 switchTab = function(id, btn) {
   _navOrigSwitchTab(id, btn);
+  // Veille > Analyses programmées : titre de la page (le volet n'en a pas)
+  if (/(^|-)taches$/.test(id || '')) {
+    const pane = document.getElementById('tab-' + id);
+    if (pane && !pane.querySelector('.page-title')) pane.insertAdjacentHTML('afterbegin', '<h2 class="goals-title page-title">Analyses programmées</h2>');
+  }
   const active = btn || document.querySelector('.tab-btn.active');
   const sec = active?.dataset?.sec;
   if (sec) {
-    _navLastTab[sec] = (id || '').replace(/^idle-/, '');
-    try { localStorage.setItem('pb-nav-tabs', JSON.stringify(_navLastTab)); } catch {}
+    _navRemember(sec, _navTabId(active) || (id || '').replace(/^idle-/, ''));
     applySectionUI(sec);
   }
 };
@@ -65,14 +93,13 @@ switchTab = function(id, btn) {
 // Plus de <select> d'onglets sur mobile : la barre du bas + les onglets de section le remplacent
 syncMobileTabSelect = function() { document.getElementById('mobileTabSelect')?.remove(); };
 
-// Après chaque rendu du contenu : résultats → Prix ; écran d'accueil → dernière section
+// Au démarrage : Accueil (ou la page Santé si l'adresse se termine par #sante)
 const _navOrigIdle = showIdleWithTabs;
 showIdleWithTabs = function() {
   _navOrigIdle();
-  let saved = 'prix';
-  try { saved = localStorage.getItem('pb-section') || 'prix'; } catch {}
-  setSection(saved);
+  setSection('accueil');
 };
+// Résultats d'une analyse → section Cartes
 const _navOrigRender = renderResults;
 renderResults = function(data) {
   _navOrigRender(data);
@@ -80,29 +107,48 @@ renderResults = function(data) {
   window.scrollTo({ top: 0 });
 };
 
-// Rôle connu (après /api/auth/me) : si la section ouverte est réservée à l'admin, retour à Prix
+// Rôle connu (après /api/auth/me) : si la section ouverte est réservée à l'admin, retour à l'accueil
 const _navOrigAuth = applyAuthUI;
 applyAuthUI = function() {
   _navOrigAuth();
   const sec = document.body.dataset.sec;
   const secBtn = document.querySelector(`.sec-btn[data-sec="${sec}"]`);
-  if (sec !== 'menu' && secBtn && !_navVisible(secBtn)) setSection('prix');
+  if (sec === 'reglages') { if (!_navIsAdmin()) setSection('accueil'); }
+  else if (secBtn && !_navVisible(secBtn)) setSection('accueil');
+  else if (sec === 'accueil' && typeof loadAccueil === 'function') loadAccueil(true);
+  else if (sec === 'prix') applySectionUI(sec); // ne pas relancer l'onglet : une analyse peut être affichée
   else if (NAV_SECTIONS.includes(sec)) setSection(sec);
 };
 
-// Panneaux du menu du compte : aucun onglet de section n'est actif
-['openServerPanel', 'openAdminAccounts'].forEach(name => {
+/* ── Réglages (menu du compte) : Santé, Serveur, Comptes, Discord en onglets ── */
+function _navMarkSetting(id) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  _navBtn(id)?.classList.add('active');
+  _navRemember('reglages', id);
+  applySectionUI('reglages');
+  window.scrollTo({ top: 0 });
+}
+[['openServerPanel', 'serveur'], ['openAdminAccounts', 'comptes'], ['openHealthPanel', 'sante']].forEach(([name, id]) => {
   const orig = window[name];
   if (typeof orig !== 'function') return;
-  window[name] = function(...args) { const r = orig.apply(this, args); applySectionUI('menu'); window.scrollTo({ top: 0 }); return r; };
+  window[name] = function(...args) { const r = orig.apply(this, args); _navMarkSetting(id); return r; };
 });
+
+function openSettings() {
+  document.getElementById('userMenu')?.remove();
+  setSection('reglages');
+}
 
 function openPlanner() {
   document.getElementById('userMenu')?.remove();
+  // Admin : « Analyses programmées » est un onglet de la section Veille
+  const vbtn = _navBtn('taches') || [...document.querySelectorAll('.tabs .tab-btn[data-sec="veille"]')].find(b => _navTabId(b) === 'taches');
+  if (_navIsAdmin() && vbtn) { document.body.dataset.sec = 'veille'; vbtn.click(); applySectionUI('veille'); window.scrollTo({ top: 0 }); return; }
+  // Membre : page seule, sans onglet
   const id = document.getElementById('tab-idle-taches') ? 'idle-taches' : 'taches';
   const pane = document.getElementById('tab-' + id);
   if (pane && !pane.querySelector('.page-title')) {
-    pane.insertAdjacentHTML('afterbegin', '<h2 class="goals-title page-title">Tâches planifiées</h2>');
+    pane.insertAdjacentHTML('afterbegin', '<h2 class="goals-title page-title">Analyses programmées</h2>');
   }
   _navOrigSwitchTab(id);
   applySectionUI('menu');
@@ -110,15 +156,75 @@ function openPlanner() {
   window.scrollTo({ top: 0 });
 }
 
-/* ── Réglages Discord (salon + envoi auto), sortis du formulaire de recherche ── */
+/* ── Réglages Discord : onglet de Réglages (le bloc du salon est déplacé dans le volet) ── */
 function openDiscordSettings() {
   document.getElementById('userMenu')?.remove();
-  document.getElementById('discordOverlay')?.classList.add('open');
+  const pane = document.getElementById('tab-' + _navPid('discord'));
+  const slot = pane?.querySelector('#discordPaneSlot');
+  const block = document.getElementById('discordBlock');
+  if (!pane || !slot || !block) { document.getElementById('discordOverlay')?.classList.add('open'); return; }
+  if (block.parentNode !== slot) slot.appendChild(block);
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  pane.classList.add('active');
+  _navMarkSetting('discord');
 }
 function closeDiscordSettings() {
   document.getElementById('discordOverlay')?.classList.remove('open');
   document.getElementById('chList')?.classList.remove('open');
 }
+
+/* ── Cartes > Cotes et catalogue : l'onglet Cotes + accès direct au catalogue (tiroir) ── */
+function openCotesCatalogue(btn) {
+  // Les cotes sont réservées à l'admin : les membres et invités ont le catalogue seul (comme avant)
+  if (!_navIsAdmin()) { switchTab(_navPid('catalogue'), btn || _navBtn('cotes')); return; }
+  const pid = _navPid('cotes');
+  switchTab(pid, btn || _navBtn('cotes'));
+  if (!_tabLoaded.has(pid)) { _tabLoaded.add(pid); loadCotesTab(); }
+}
+
+/* ── Cartes > Mes analyses : Base de données (« Enregistrées ») + Historique (« Récentes ») ── */
+function openMesAnalyses(view, btn) {
+  if (!view) { try { view = localStorage.getItem('pb-analyses-view'); } catch {} }
+  if (!_navIsAdmin()) view = 'hist';          // la Base de données est réservée à l'admin
+  if (view !== 'hist') view = 'bdd';
+  try { localStorage.setItem('pb-analyses-view', view); } catch {}
+  const pid = _navPid(view);
+  const pane = document.getElementById('tab-' + pid);
+  if (pane && !pane.querySelector('.anal-seg')) {
+    pane.insertAdjacentHTML('afterbegin', `<div class="anal-head">
+      <h2 class="goals-title page-title" style="margin:0">Mes analyses</h2>
+      <div class="anal-seg" role="tablist" aria-label="Vue">
+        <button type="button" role="tab" data-v="bdd" onclick="openMesAnalyses('bdd')">Enregistrées</button>
+        <button type="button" role="tab" data-v="hist" onclick="openMesAnalyses('hist')">Recherches récentes</button>
+      </div></div>`);
+  }
+  pane?.querySelectorAll('.anal-seg button').forEach(b => {
+    const on = b.dataset.v === view;
+    b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on));
+  });
+  switchTab(pid, btn || _navBtn('analyses'));
+  if (view === 'bdd' && !_tabLoaded.has(pid)) { _tabLoaded.add(pid); loadBDD(); }
+}
+
+/* ── Recherche dans l'en-tête (toutes les sections sauf Cartes, qui a sa grande barre) ── */
+function hdrSearchGo() {
+  const inp = document.getElementById('hdrSearch');
+  const v = (inp?.value || '').trim();
+  const qs = document.getElementById('quickSearch');
+  if (!v) { setSection('prix'); setTimeout(() => qs?.focus(), 50); return; }
+  qs.value = v;
+  onQuickSearchInput();
+  inp.value = '';
+  inp.blur();
+  setSection('prix');
+  // Analyser s'ouvre dans Cartes ; la recherche affiche ensuite les résultats
+  const abtn = [...document.querySelectorAll('.tabs .tab-btn[data-sec="prix"]')].find(b => /'(idle-main|analyse)'/.test(b.getAttribute('onclick') || ''));
+  if (abtn) abtn.click();
+  doSearch();
+}
+document.getElementById('hdrSearch')?.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); hdrSearchGo(); }
+});
 
 /* ── Champ de recherche unique : « Dracaufeu ex 125/197 » → nom + numéro ──
    Les vrais champs #cardName / #cardNumber restent (cachés) : tout le code

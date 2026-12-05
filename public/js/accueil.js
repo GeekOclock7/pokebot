@@ -1,0 +1,143 @@
+/* ── ACCUEIL.JS — tableau de bord (réorganisation du 5 déc. 2026) ──
+   Résumé de la journée, construit UNIQUEMENT avec des routes déjà existantes
+   (aucune recherche eBay/Vinted, rien de nouveau côté serveur) :
+     /api/detected/stats   ventes détectées (aujourd'hui, 7 j, écartées, annonces suivies)
+     /api/vinted-alerts    annonces Vinted trouvées par les alertes, avec leur verdict
+     /api/vinted-watches   alertes Vinted actives
+     /api/tracking         cartes suivies et leur cote 90 j (tendance 7 j / 30 j)
+     /api/restock-watches  radar restock
+     /api/health           santé des tâches, place sur la carte SD, quota eBay
+   Admin seulement pour ces routes. Les membres et invités voient la recherche et
+   leurs recherches récentes (historique local). Relu au plus une fois par minute. */
+
+let _acc = { at: 0, data: null, busy: false };
+
+async function loadAccueil(force) {
+  const el = document.getElementById('accueilContent');
+  if (!el) return;
+  const admin = typeof _currentUser !== 'undefined' && _currentUser?.role === 'admin';
+  if (!admin) { renderAccueil(el, null); return; }
+  if (_acc.data && !force && Date.now() - _acc.at < 60000) { renderAccueil(el, _acc.data); return; }
+  if (_acc.busy) return;
+  _acc.busy = true;
+  if (!_acc.data) el.innerHTML = '<div class="no-res">Chargement…</div>';
+  const get = u => fetch(u, { credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  // Une requête après l'autre : le Pi n'aime pas les rafales
+  const data = {};
+  data.detected = await get('/api/detected/stats');
+  data.tracking = await get('/api/tracking');
+  data.alerts   = await get('/api/vinted-alerts');
+  data.watches  = await get('/api/vinted-watches');
+  data.radar    = await get('/api/restock-watches');
+  data.health   = await get('/api/health');
+  _acc = { at: Date.now(), data, busy: false };
+  if (document.getElementById('accueilContent')) renderAccueil(document.getElementById('accueilContent'), data);
+}
+
+function _accNum(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
+function _accTrend(t) {
+  if (t == null) return '<span class="acc-nil">—</span>';
+  const cls = t > 0 ? 'acc-up' : t < 0 ? 'acc-dn' : '';
+  return `<span class="${cls}">${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(t).toLocaleString('fr-FR')} %</span>`;
+}
+// Ouvre un onglet d'une section (ex. accGo('veille', 'vinted'))
+function accGo(sec, tab) {
+  if (sec === 'reglages') { if (tab === 'sante') openHealthPanel(); else openSettings(); return; }
+  document.body.dataset.sec = sec;
+  const btn = [...document.querySelectorAll(`.tabs .tab-btn[data-sec="${sec}"]`)].find(b => _navTabId(b) === tab);
+  if (btn) { btn.click(); applySectionUI(sec); window.scrollTo({ top: 0 }); } else setSection(sec);
+}
+
+function _accRecent() {
+  const list = (typeof history !== 'undefined' && Array.isArray(history) ? history : []).slice(0, 5);
+  if (!list.length) return '<div class="acc-empty">Aucune recherche récente. Tape une carte dans la barre de recherche pour lancer une analyse.</div>';
+  return list.map(h => {
+    const price = h.avgPrice != null ? fmtEur(Math.abs(parseFloat(h.avgPrice)), h.currency) : '—';
+    const label = escHtml(h.name) + (h.cardNumber ? ` <span class="acc-num">${escHtml(h.cardNumber)}</span>` : '');
+    const open = h.ts && _histData[h.ts] ? `histShow(${h.ts})` : `histRelaunch(${jsArg(h.name)},${h.ts})`;
+    return `<button class="acc-row" onclick="${open}"><span class="acc-row-name">${label}</span><span class="acc-row-val">${price}</span><span class="acc-row-sub">${histRelDate(h.ts)}</span></button>`;
+  }).join('');
+}
+
+function renderAccueil(el, d) {
+  const when = d ? new Date(_acc.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const head = `<div class="goals-header acc-head">
+      <h2 class="goals-title page-title" style="margin:0">Accueil</h2>
+      ${d ? `<div class="acc-upd">Mis à jour à ${when} <button class="btn-ghost" onclick="loadAccueil(true)">Actualiser</button></div>` : ''}
+    </div>`;
+  const recent = `<section class="acc-card acc-wide">
+      <div class="acc-k">Recherches récentes <button class="acc-link" onclick="openMesAnalyses('hist')">Tout voir</button></div>
+      ${_accRecent()}
+    </section>`;
+  if (!d) {
+    el.innerHTML = head + `<div class="acc-grid">
+      <section class="acc-card acc-wide">
+        <div class="acc-k">Analyser une carte</div>
+        <p class="acc-sub">Tape le nom d'une carte et son numéro (ex. Dracaufeu ex 125/197) dans la barre de recherche pour voir ses prix de vente récents.</p>
+        <button class="btn-primary" style="margin-top:10px" onclick="hdrSearchGo()">Rechercher une carte</button>
+      </section>${recent}</div>`;
+    return;
+  }
+
+  // Ventes détectées
+  const ds = d.detected?.success ? d.detected : null;
+  const detected = `<button class="acc-card acc-click" onclick="accGo('veille','detected')">
+      <div class="acc-k">Ventes détectées aujourd'hui</div>
+      <div class="acc-v">${ds ? _accNum(ds.salesToday) : '—'}</div>
+      <div class="acc-sub">${ds ? `${_accNum(ds.salesWeek)} sur 7 jours · ${_accNum(ds.rejectedWeek)} écartées · ${_accNum(ds.active)} annonces suivies (dont ${_accNum(ds.auctions)} enchères)` : 'Indisponible'}</div>
+    </button>`;
+
+  // Alertes Vinted
+  const alerts = d.alerts?.alerts || [];
+  const good = alerts.filter(a => a.verdict?.verdict === 'good');
+  const nWatch = (d.watches?.watches || []).length;
+  const vinted = `<button class="acc-card acc-click" onclick="accGo('veille','vinted')">
+      <div class="acc-k">Vinted sous la cote</div>
+      <div class="acc-v">${d.alerts ? _accNum(good.length) : '—'}</div>
+      <div class="acc-sub">${d.alerts ? `${_accNum(alerts.length)} annonce${alerts.length > 1 ? 's' : ''} trouvée${alerts.length > 1 ? 's' : ''} · ${_accNum(nWatch)} alerte${nWatch > 1 ? 's' : ''} active${nWatch > 1 ? 's' : ''}` : 'Indisponible'}</div>
+      ${good.slice(0, 3).map(a => `<div class="acc-line"><span>${escHtml(a.card_name || a.title || '')}</span><b>${fmtEur(a.price)}</b></div>`).join('')}
+    </button>`;
+
+  // Cartes suivies : celles qui bougent le plus sur 7 jours en premier
+  const tr = Array.isArray(d.tracking) ? d.tracking : [];
+  const rows = tr.map(t => ({ t, c: t.cote || {} }))
+    .sort((a, b) => Math.abs(b.c.trend7 ?? -1) - Math.abs(a.c.trend7 ?? -1));
+  const tracked = `<section class="acc-card acc-wide">
+      <div class="acc-k">Cartes suivies (${tr.length}) <button class="acc-link" onclick="accGo('veille','suivi')">Tout voir</button></div>
+      ${rows.length ? `<div class="acc-table"><div class="acc-tr acc-th"><span>Carte</span><span>Estimation</span><span>7 j</span><span>30 j</span></div>
+      ${rows.slice(0, 8).map(({ t, c }) => {
+        const est = c.estimate?.median ?? c.median;
+        const variant = t.variant && t.variant !== 'Normale' ? ` · ${escHtml(t.variant)}` : '';
+        return `<div class="acc-tr"><span class="acc-row-name">${escHtml(t.cardName)} <span class="acc-num">${escHtml(t.cardNumber || '')}${variant}</span></span><span class="acc-row-val">${est != null ? fmtEur(est) : '—'}</span><span>${_accTrend(c.trend7)}</span><span>${_accTrend(c.trend30)}</span></div>`;
+      }).join('')}</div>` : '<div class="acc-empty">Aucune carte suivie.</div>'}
+    </section>`;
+
+  // Radar restock
+  const rw = d.radar?.watches || [];
+  const inStock = rw.filter(w => w.last_status === 'in_stock');
+  const radar = `<button class="acc-card acc-click" onclick="accGo('veille','radar')">
+      <div class="acc-k">Radar restock</div>
+      <div class="acc-v">${d.radar ? _accNum(inStock.length) : '—'}</div>
+      <div class="acc-sub">${d.radar ? `en stock sur ${_accNum(rw.length)} produit${rw.length > 1 ? 's' : ''} surveillé${rw.length > 1 ? 's' : ''}` : 'Indisponible'}</div>
+      ${inStock.slice(0, 3).map(w => `<div class="acc-line"><span>${escHtml(w.label || w.url || '')}</span></div>`).join('')}
+    </button>`;
+
+  // Serveur
+  const h = d.health?.success ? d.health : null;
+  const cr = h?.crawlers || [];
+  const bad = cr.filter(c => ['erreur', 'arret', 'bloque'].includes(c.status));
+  const sd = h?.data?.sdDisk || h?.system?.disk;
+  const q = h?.system?.ebayQuota;
+  const server = `<button class="acc-card acc-click${bad.length ? ' acc-bad' : ''}" onclick="accGo('reglages','sante')">
+      <div class="acc-k">Serveur</div>
+      <div class="acc-v acc-v-sm">${!h ? '—' : bad.length ? `${bad.length} tâche${bad.length > 1 ? 's' : ''} en erreur` : 'Tâches OK'}</div>
+      <div class="acc-sub">${h ? [
+        `${cr.filter(c => c.status === 'ok').length} OK, ${cr.filter(c => !['ok', 'erreur', 'arret', 'bloque'].includes(c.status)).length} en attente ou en pause`,
+        sd ? `SD : ${(sd.freeMb / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go libres` : '',
+        q ? `eBay : ${_accNum(q.callsToday)} / ${_accNum(q.cap)} appels` : '',
+      ].filter(Boolean).join(' · ') : 'Indisponible'}</div>
+      ${bad.slice(0, 3).map(c => `<div class="acc-line"><span>${escHtml(c.label)}</span></div>`).join('')}
+    </button>`;
+
+  el.innerHTML = head + `<div class="acc-grid">${detected}${vinted}${radar}${server}${tracked}${recent}</div>`;
+}
