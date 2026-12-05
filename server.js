@@ -1385,6 +1385,7 @@ async function refreshAllCardCotes() {
     setTimeout(() => refreshEbayDeals(), 60000);   // bonnes affaires eBay sur les cotes du jour
     setTimeout(() => refreshCoteWatches().catch(e => console.error('alertes Vinted / cote:', e.message)), 90000);
     _market = null;
+    if (_goalsSummary) _goalsSummary.at = 0;
     setTimeout(() => sendMarketAlerts().catch(e => console.error('alertes de variation:', e.message)), 120000);
     console.log(`🧮 Cotes calculées d'avance : ${n} cartes, ${sets.length} séries, en ${Math.round((Date.now() - t0) / 1000)} s`);
   } finally { _cardCotesBusy = false; }
@@ -1450,7 +1451,8 @@ setTimeout(async () => {
   // Après un redémarrage (4h30) : la table de la veille reste valable ; calcul complet ~30 min après
   const last = await dbGet('SELECT MIN(updated_at) AS oldest, COUNT(*) AS n FROM card_cotes').catch(() => null);
   if (last?.n) _cardCotesFullAt = last.oldest;
-  setTimeout(() => refreshAllCardCotes().catch(e => console.error('cotes calculées:', e.message)), 30 * 60000);
+  // Table vide (premier démarrage) : calcul complet après 3 min, sinon le site recalcule tout en direct
+  setTimeout(() => refreshAllCardCotes().catch(e => console.error('cotes calculées:', e.message)), (last?.n ? 30 : 3) * 60000);
   setInterval(() => refreshAllCardCotes().catch(e => console.error('cotes calculées:', e.message)), 24 * 3600000);
   setInterval(() => {
     if (_cardCotesFullNeeded && !_cardCotesBusy) { _cardCotesFullNeeded = false; refreshAllCardCotes().catch(e => console.error('cotes calculées:', e.message)); }
@@ -7759,7 +7761,7 @@ app.get('/api/goals', requireAdmin, async (req, res) => {
 });
 
 app.post('/api/goals', requireAdmin, async (req, res) => {
-  _goalsSummary = null;
+  if (_goalsSummary) _goalsSummary.at = 0;   // recalcul au prochain passage, l'ancien reste affiché
   const { name } = req.body;
   if (!name?.trim()) return res.json({ success: false, error: 'Nom requis' });
   try {
@@ -7769,7 +7771,7 @@ app.post('/api/goals', requireAdmin, async (req, res) => {
 });
 
 app.delete('/api/goals/:id', requireAdmin, async (req, res) => {
-  _goalsSummary = null;
+  if (_goalsSummary) _goalsSummary.at = 0;   // recalcul au prochain passage, l'ancien reste affiché
   try {
     const goal = await dbGet('SELECT id FROM goals WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
     if (!goal) return res.json({ success: false, error: 'Objectif introuvable' });
@@ -8020,11 +8022,9 @@ async function refreshEbayDeals() {
     }
     await yieldLoop();
     const now = Date.now(), fresh = now - LISTING_FRESH_MS, out = [];
-    await new Promise((ok, ko) => db.each(
-      `SELECT id, card_name, card_number, title, price, url, image, bid_count, end_time, last_seen, checked_at, condition
-       FROM tracked_listings WHERE status = 'active' AND source = 'ebay' AND price > 0`, [],
-      (err, r) => {
-        if (err) return;
+    // Lecture par paquets de 3 000 avec une pause entre chaque : sur le Pi, tout lire d'un coup
+    // (plus de 250 000 annonces) bloquait le serveur une dizaine de secondes
+    const check = r => {
         const list = byNum.get(pricesNumKey(r.card_number));
         if (!list) return;
         const auction = !!r.end_time;
@@ -8052,8 +8052,18 @@ async function refreshEbayDeals() {
             segment: seg, cote: ref.median, confidence: ref.confidence, count: ref.count, pct, suspect: pct < DEAL_SUSPECT_PCT });
           break;
         }
-      },
-      err => err ? ko(err) : ok()));
+    };
+    for (let last = 0; ;) {
+      const rows = await dbAll(
+        `SELECT rowid AS rid, id, card_name, card_number, title, price, url, image, bid_count, end_time, last_seen, checked_at, condition
+         FROM tracked_listings WHERE rowid > ? AND +status = 'active' AND +source = 'ebay' AND +price > 0   -- « + » : parcours par rowid, pas d'index ni de tri
+           AND max(coalesce(last_seen, 0), coalesce(checked_at, 0)) >= ?
+         ORDER BY rowid LIMIT 3000`, [last, fresh]);
+      if (!rows.length) break;
+      for (const r of rows) check(r);
+      last = rows[rows.length - 1].rid;
+      await new Promise(r => setTimeout(r, 20));
+    }
     // Au moins 3 annonces différentes de la même carte sous le seuil : c'est la cote qui est trop
     // haute (ou en baisse), pas une affaire. Groupe retiré et compté à part (à vérifier).
     const groups = new Map();
@@ -8438,25 +8448,36 @@ async function sendMarketAlerts() {
   }
 }
 // GET /api/goals-summary → pour l'Accueil : reste à acheter et bonnes affaires par objectif (cache 30 min)
-let _goalsSummary = null; // { at, data }
-app.get('/api/goals-summary', requireAdmin, async (req, res) => {
+// Calcul toujours en arrière-plan, jamais dans la requête : sur le Pi il peut prendre plusieurs minutes
+// tant que les cotes ne sont pas calculées d'avance (premier démarrage), et il bloquait tout le site.
+let _goalsSummary = null;                 // { at, user, data }
+let _goalsSummaryBusy = false;
+async function refreshGoalsSummary(userId) {
+  if (_goalsSummaryBusy || !cardCotesFresh()) return;
+  _goalsSummaryBusy = true;
   try {
-    if (_goalsSummary && _goalsSummary.user === req.session.userId && Date.now() - _goalsSummary.at < 30 * 60_000) return res.json(_goalsSummary.data);
-    const goals = await dbAll('SELECT id, name FROM goals WHERE user_id = ? ORDER BY created_at DESC', [req.session.userId]);
+    const goals = await dbAll('SELECT id, name FROM goals WHERE user_id = ? ORDER BY created_at DESC', [userId]);
     const out = [];
     for (const g of goals) {
       const { totals } = await goalPrices(g.id);
       const deals = totals.missing ? (await goalDeals(g.id)).filter(d => !d.suspect && d.pct != null && d.pct <= 85) : [];
       out.push({ id: g.id, name: g.name, totals, deals: deals.length, best: deals[0] || null });
+      await new Promise(r => setTimeout(r, 50));   // laisse passer les autres requêtes
     }
-    const data = { success: true, goals: out };
-    _goalsSummary = { at: Date.now(), user: req.session.userId, data };
-    res.json(data);
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+    _goalsSummary = { at: Date.now(), user: userId, data: { success: true, goals: out } };
+  } catch (e) { console.error('résumé des objectifs:', e.message); }
+  finally { _goalsSummaryBusy = false; }
+}
+app.get('/api/goals-summary', requireAdmin, (req, res) => {
+  const uid = req.session.userId;
+  const mine = _goalsSummary && _goalsSummary.user === uid ? _goalsSummary : null;
+  if (!cardCotesFresh()) return res.json(mine ? mine.data : { success: true, pending: true });
+  if (!mine || Date.now() - mine.at > 30 * 60_000) refreshGoalsSummary(uid);
+  res.json(mine ? mine.data : { success: true, pending: true });
 });
 
 app.post('/api/goals/:id/cards', requireAdmin, async (req, res) => {
-  _goalsSummary = null;
+  if (_goalsSummary) _goalsSummary.at = 0;   // recalcul au prochain passage, l'ancien reste affiché
   const { cards } = req.body;
   if (!Array.isArray(cards) || cards.length === 0) return res.json({ success: false, error: 'Aucune carte' });
   try {
@@ -8481,7 +8502,7 @@ app.post('/api/goals/:id/cards', requireAdmin, async (req, res) => {
 });
 
 app.delete('/api/goals/:id/cards/:cardId', requireAdmin, async (req, res) => {
-  _goalsSummary = null;
+  if (_goalsSummary) _goalsSummary.at = 0;   // recalcul au prochain passage, l'ancien reste affiché
   try {
     const goal = await dbGet('SELECT id FROM goals WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
     if (!goal) return res.json({ success: false, error: 'Objectif introuvable' });
@@ -8497,7 +8518,7 @@ app.delete('/api/goals/:id/cards/:cardId', requireAdmin, async (req, res) => {
 });
 
 app.patch('/api/goals/:id/cards/:cardId', requireAdmin, async (req, res) => {
-  _goalsSummary = null;
+  if (_goalsSummary) _goalsSummary.at = 0;   // recalcul au prochain passage, l'ancien reste affiché
   try {
     const goal = await dbGet('SELECT id FROM goals WHERE id = ? AND user_id = ?', [req.params.id, req.session.userId]);
     if (!goal) return res.json({ success: false, error: 'Objectif introuvable' });

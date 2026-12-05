@@ -38,6 +38,14 @@ async function loadAccueil(force) {
   data.goals    = await get('/api/goals-summary');
   _acc.busy = false;
   if (document.getElementById('accueilContent') && _acc.data === data) renderAccueil(document.getElementById('accueilContent'), data);
+  // Résumé calculé en arrière-plan : on repasse le chercher une fois, 20 s plus tard
+  if (data.goals?.pending) setTimeout(async () => {
+    if (_acc.data !== data) return;
+    const g = await get('/api/goals-summary');
+    if (!g || g.pending) return;
+    data.goals = g;
+    if (document.getElementById('accueilContent') && _acc.data === data) renderAccueil(document.getElementById('accueilContent'), data);
+  }, 20000);
 }
 
 function _accNum(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
@@ -72,6 +80,7 @@ function accGoGoal(id, view) {
 function _accGoals(g) {
   const head = `<div class="acc-k">Objectifs : cartes à chercher <button class="acc-link" onclick="accGo('collection','goals')">Tout voir</button></div>`;
   if (g === 'loading') return `<section class="acc-card acc-wide">${head}<div class="acc-empty">Calcul du reste à acheter…</div></section>`;
+  if (g?.pending) return `<section class="acc-card acc-wide">${head}<div class="acc-empty">Calcul en cours. Juste après un redémarrage du serveur, il peut prendre quelques minutes.</div></section>`;
   if (!g?.success) return '';
   const goals = (g.goals || []).filter(x => x.totals?.missing);
   const eur = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
