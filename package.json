@@ -52,5 +52,9 @@
     "connect-sqlite3": {
       "sqlite3": "$sqlite3"
     }
+  },
+  "allowScripts": {
+    "sqlite3": true,
+    "puppeteer": true
   }
 }
