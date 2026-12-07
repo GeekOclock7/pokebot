@@ -167,6 +167,7 @@ function openDiscordSettings() {
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
   pane.classList.add('active');
   _navMarkSetting('discord');
+  if (typeof loadSetReports === 'function') loadSetReports();   // rapports par série (rapports.js)
 }
 function closeDiscordSettings() {
   document.getElementById('discordOverlay')?.classList.remove('open');
