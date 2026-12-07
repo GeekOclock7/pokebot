@@ -921,7 +921,7 @@ async function refreshEbayStatusBanner() {
     ? `⚠ Session eBay expirée (${at}) : reconnecte-toi à eBay sur le PC avec login-ebay.js.`
     : `⚠ eBay a bloqué la recherche des ventes à ${at} : annonces actives affichées en attendant.`) + pause;
 }
-setInterval(refreshEbayStatusBanner, 2 * 60_000);
+setInterval(() => { if (!document.hidden) refreshEbayStatusBanner(); }, 2 * 60_000); // onglet caché : pas d'appel
 
 // Vignettes eBay servies par PokéBot (/img/ebay) plutôt qu'en lien direct
 function ebayThumb(url) {

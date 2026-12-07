@@ -277,8 +277,8 @@ app.use(cors({ origin: ['http://localhost:3333', 'http://127.0.0.1:3333'] }));
 const CSP_HEADER = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' data: https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
   "img-src 'self' data: blob: https:",
   "connect-src 'self' https://api.tcgdex.net",
   "object-src 'none'",
@@ -296,6 +296,9 @@ app.use((req, res, next) => {
   // 'unsafe-inline' reste nécessaire (onclick et styles écrits dans les pages).
   res.setHeader('Content-Security-Policy', CSP_HEADER);
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  // 7 déc. 2026 : une page d'un autre site ouverte depuis PokéBot (lien eBay, Vinted…) ne peut pas
+  // agir sur l'onglet PokéBot.
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('ngrok-skip-browser-warning', 'true');
   // Site perso : jamais référencé par les moteurs de recherche (voir aussi /robots.txt)
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -369,8 +372,62 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// ─── SESSIONS : MOINS D'ÉCRITURES SUR LA CARTE SD (7 déc. 2026) ─────────────────────
+// Avant : chaque appel /api d'un visiteur connecté (une dizaine par page) relisait sa session
+// dans sessions.db ET réécrivait sa date d'expiration (« touch »), avec une synchronisation
+// complète de la carte SD à chaque fois (base en mode journal classique).
+// Maintenant : sessions.db en mode WAL, sessions gardées 5 min en mémoire (100 max, vidées à
+// chaque modification ou déconnexion), et date d'expiration réécrite au plus une fois par heure
+// et par session. La durée de connexion (30 jours) ne change pas.
+const SESSION_MEM_TTL = 5 * 60_000;
+const SESSION_TOUCH_EVERY = 60 * 60_000;
+class PokebotSessionStore extends SqliteStore {
+  constructor(opts) {
+    super(opts);
+    this._mem = new Map();     // sid → { at, sess } (copie JSON, jamais l'objet vivant)
+    this._touched = new Map(); // sid → date de la dernière écriture de l'expiration
+    setInterval(() => {
+      const now = Date.now();
+      for (const [k, e] of this._mem) if (now - e.at > SESSION_MEM_TTL) this._mem.delete(k);
+      for (const [k, t] of this._touched) if (now - t > SESSION_TOUCH_EVERY) this._touched.delete(k);
+    }, 10 * 60_000).unref();
+  }
+  get(sid, fn) {
+    const hit = this._mem.get(sid);
+    if (hit && Date.now() - hit.at < SESSION_MEM_TTL) {
+      let sess;
+      try { sess = JSON.parse(hit.sess); } catch { sess = null; }
+      if (sess && (!sess.cookie?.expires || new Date(sess.cookie.expires).getTime() > Date.now())) return fn(null, sess);
+      this._mem.delete(sid);
+    }
+    super.get(sid, (err, sess) => {
+      if (!err && sess) {
+        if (this._mem.size >= 100) this._mem.delete(this._mem.keys().next().value);
+        this._mem.set(sid, { at: Date.now(), sess: JSON.stringify(sess) });
+      }
+      fn(err, sess);
+    });
+  }
+  set(sid, sess, fn) {
+    this._mem.delete(sid);
+    this._touched.set(sid, Date.now());
+    super.set(sid, sess, fn);
+  }
+  destroy(sid, fn) {
+    this._mem.delete(sid);
+    this._touched.delete(sid);
+    super.destroy(sid, fn);
+  }
+  touch(sid, sess, fn) {
+    const last = this._touched.get(sid) || 0;
+    if (Date.now() - last < SESSION_TOUCH_EVERY) return fn && fn(null, true);
+    this._touched.set(sid, Date.now());
+    super.touch(sid, sess, fn);
+  }
+}
+const sessionStore = new PokebotSessionStore({ db: 'sessions.db', dir: __dirname, concurrentDb: true });
 app.use(session({
-  store: new SqliteStore({ db: 'sessions.db', dir: __dirname }),
+  store: sessionStore,
   // Pas de secret écrit en dur : sans SESSION_SECRET (dev uniquement, la prod refuse de démarrer), secret aléatoire
   secret: process.env.SESSION_SECRET || require('crypto').randomBytes(32).toString('hex'),
   resave: false,
@@ -399,6 +456,10 @@ db.serialize(() => {
   db.run('PRAGMA synchronous = NORMAL');
   db.run('PRAGMA busy_timeout = 5000');
   db.run('PRAGMA cache_size = -8000');
+  // 7 déc. 2026 : le fichier prices.db-wal restait à sa plus grande taille (32 Mo vus le 4 déc.)
+  // sur une carte SD presque pleine ; il est maintenant ramené à 16 Mo max après chaque
+  // point de contrôle. Aucun effet sur les données.
+  db.run('PRAGMA journal_size_limit = 16777216');
 });
 // Petits index partiels (6 déc. 2026) pour deux lectures faites toutes les 5 à 40 s, qui parcouraient
 // toutes les annonces en ligne (~265 000) faute d'index adapté : prochaine annonce Vinted à vérifier,
@@ -9563,7 +9624,8 @@ app.post('/api/server-restart', requireAdmin, (req, res) => {
     try { httpServer.close(); } catch {}
     if (process.env.INVOCATION_ID) { // lancé par systemd : il relance tout seul sur code ≠ 0
       console.log('🚀 Relance par systemd…');
-      return setTimeout(() => process.exit(75), 400);
+      await closeDatabases();
+      return setTimeout(() => process.exit(75), 100);
     }
     try {
       spawn(process.execPath, [__filename], { cwd: __dirname, detached: true, stdio: 'ignore', env: process.env }).unref();
@@ -9599,18 +9661,39 @@ app.use((req, res) => {
     + '<div><div style="font-size:48px">⚡</div><h1 style="font-size:20px">Page introuvable</h1><a href="/" style="color:#FF9A5C">Retour à PokéBot</a></div></body>');
 });
 
+// Erreurs non rattrapées par une route (7 déc. 2026), par ex. un corps JSON mal formé ou trop
+// gros : réponse courte, jamais la pile d'appels du serveur (Express l'affichait hors production).
+app.use((err, req, res, next) => {
+  const status = Number(err?.status || err?.statusCode) || 500;
+  if (status >= 500) console.error(`Erreur ${req.method} ${req.path.slice(0, 80)} :`, err?.message || err);
+  if (res.headersSent) return next(err);
+  const msg = status === 413 ? 'Requête trop volumineuse' : status < 500 ? 'Requête invalide' : 'Erreur interne';
+  if (req.path.startsWith('/api/')) return res.status(status).json({ success: false, error: msg });
+  res.status(status).type('text/plain').send(msg);
+});
+
 const PORT = process.env.PORT || 3333;
 const httpServer = app.listen(PORT, async () => {
   console.log(`\n🃏 PokéBot démarré sur http://localhost:${PORT}\n`);
   await initDiscord();
 });
 
+// Fermeture propre des bases (7 déc. 2026) : le contenu du journal -wal est reversé dans
+// prices.db et le fichier -wal vidé, au lieu d'être rejoué au démarrage suivant. 3 s max.
+function closeDatabases() {
+  const one = d => new Promise(ok => { try { d.close(() => ok()); } catch { ok(); } });
+  const all = [one(db), one(sessionStore.db)];
+  if (typeof _dbBg !== 'undefined' && _dbBg) all.push(one(_dbBg));
+  return Promise.race([Promise.all(all), new Promise(ok => setTimeout(ok, 3000))]);
+}
 async function gracefulShutdown(signal) {
   console.log(`\n${signal} reçu — arrêt propre…`);
   if (_browser) {
     try { await _browser.close(); console.log('✅ Chrome fermé'); }
     catch(e) { console.warn('⚠️  Chrome close erreur:', e.message); }
   }
+  healthSave(true);
+  await closeDatabases();
   process.exit(0);
 }
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
