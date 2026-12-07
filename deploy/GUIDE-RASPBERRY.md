@@ -5,7 +5,7 @@ Le Pi tourne 24 h/24 : plus besoin de laisser le PC allumé, le Suivi de 8h pass
 **À savoir avant de commencer**
 - Le Pi 3 est petit (1 Go de RAM, processeur lent) : le site marche, mais une Analyse ou une vérification Vinted prendra plus de temps que sur le PC.
 - **Un seul ordinateur à la fois** : une fois le Pi lancé, ne relance plus le serveur sur le PC (le bot Discord serait connecté deux fois).
-- Il faut une carte microSD d'au moins 16 Go et l'alimentation officielle du Pi (une alimentation trop faible fait planter Chromium).
+- Il faut une carte microSD d'au moins 16 Go et l'alimentation officielle du Pi (**5 V 2,5 A**, câble court). Une alimentation ou un câble trop faible fait planter Chromium et peut abîmer des fichiers sur la carte SD (voir « PokéBot ne démarre plus » plus bas).
 
 ---
 
@@ -65,6 +65,46 @@ L'installation dure 15 à 30 minutes sur un Pi 3. À la fin, elle affiche le **l
 ## Si la session eBay expire (bandeau rouge « Session eBay expirée »)
 
 Le Pi n'a pas d'écran pour se reconnecter. Sur le PC : relance `login-ebay.js`, connecte-toi, puis demande à Claude de « renvoyer la session eBay au Pi » (il exporte les cookies, tu les copies avec `scp` dans `~/pokemon-bot/`, puis `sudo systemctl restart pokebot`).
+
+## PokéBot ne démarre plus après une coupure ou un `npm install`
+
+**Symptôme** : `journalctl -u pokebot -n 50` montre une erreur au démarrage, par exemple `Cannot find module …`, `Unexpected token` dans un fichier de `node_modules`, ou `Could not locate the bindings file` (sqlite3).
+
+**Cause la plus fréquente : l'alimentation.** Une alim trop faible ou un câble long et fin provoque des chutes de tension (éclair jaune à l'écran, `vcgencmd get_throttled` différent de `throttled=0x0`). Les écritures sur la carte SD sont alors coupées net et des modules npm se retrouvent abîmés : en décembre 2026, `content-disposition` et `cheerio-select` étaient corrompus. Remède durable : alim officielle 5 V 2,5 A et câble court.
+
+**Réparer les modules abîmés** (sur le Pi, via SSH) :
+
+```
+sudo systemctl stop pokebot
+cd ~/pokemon-bot
+rm -rf node_modules
+PUPPETEER_SKIP_DOWNLOAD=true npm ci --omit=dev
+node -e "require('sqlite3'); console.log('sqlite3 OK')"
+sudo systemctl start pokebot
+```
+
+Pour un seul module abîmé, plus rapide : `rm -rf node_modules/NOM_DU_MODULE && PUPPETEER_SKIP_DOWNLOAD=true npm ci --omit=dev` (npm ci réinstalle tout proprement d'après `package-lock.json`).
+
+### Piège : npm 12 bloque les scripts d'installation
+
+Depuis npm 12, les scripts d'installation des modules sont **bloqués par défaut**. Or `sqlite3` a besoin du sien pour récupérer sa partie compilée (le fichier `.node`). Sans lui, `npm install` réussit en apparence mais PokéBot plante au démarrage avec `Could not locate the bindings file`. npm l'annonce à la fin de l'installation :
+
+```
+npm warn install-scripts 2 packages had install scripts blocked because they are not covered by allowScripts:
+npm warn install-scripts   sqlite3@6.0.1 (install: prebuild-install -r napi || node-gyp rebuild)
+```
+
+Le `package.json` du projet autorise désormais `sqlite3` (et `puppeteer`) dans le champ `allowScripts`, et `install-pi.sh` vérifie que sqlite3 se charge. Si le message réapparaît quand même (nouveau module, vieux `package.json` sur le Pi) :
+
+```
+cd ~/pokemon-bot
+npm install-scripts approve sqlite3
+npm rebuild sqlite3
+node -e "require('sqlite3'); console.log('sqlite3 OK')"
+sudo systemctl restart pokebot
+```
+
+`npm install-scripts ls` liste les modules dont le script a été bloqué. N'approuve que des modules que tu connais.
 
 ## Adresse sur exemple.fr (tunnel Cloudflare nommé)
 

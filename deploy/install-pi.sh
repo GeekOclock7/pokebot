@@ -38,6 +38,13 @@ echo "📚 Modules npm (sans télécharger le Chrome de Puppeteer, inutile sur A
 cd "$APP_DIR"
 rm -rf node_modules
 PUPPETEER_SKIP_DOWNLOAD=true npm ci --omit=dev
+# npm 12+ bloque les scripts d'installation non autorisés (champ allowScripts du
+# package.json). Si sqlite3 arrive quand même sans sa partie compilée, on la refait.
+if ! node -e "require('sqlite3')" 2>/dev/null; then
+  echo "⚠️  sqlite3 installé sans sa partie compilée : reconstruction…"
+  npm rebuild sqlite3
+  node -e "require('sqlite3')" || { echo "❌ sqlite3 ne se charge toujours pas (voir GUIDE-RASPBERRY.md, « PokéBot ne démarre plus »)"; exit 1; }
+fi
 grep -q '^CHROME_PATH=' .env || echo 'CHROME_PATH=/usr/bin/chromium' >> .env
 
 echo "🌐 cloudflared (tunnel)…"
