@@ -8573,6 +8573,173 @@ async function sendMarketAlerts() {
     } catch (e) { console.error('alertes de variation:', e.message); }
   }
 }
+// ── RAPPORT HEBDOMADAIRE PAR SÉRIE SUR DISCORD (7 déc. 2026) ─────────────────────────────────
+// Un rapport posté dans le salon de CHAQUE série (pas par bloc) : valeur du set et son évolution,
+// ventes de la semaine, hausses / baisses (cotes fiables), plus vendues, plus chères.
+// Salon retrouvé par son nom dans les catégories « Bloc … » (voir rapports-series.js), jamais d'ID
+// en dur ; une association faite à la main sur le site (Réglages > Discord) l'emporte.
+// Par défaut : désactivé tant que l'utilisateur ne l'a pas activé, lundi 9 h, séries sans cote ni
+// vente sautées. Envoi étalé (un salon toutes les 20 s) pour ne pas charger le Pi ni Discord.
+const setReports = require('./rapports-series');
+db.run(`CREATE TABLE IF NOT EXISTS set_report_config (
+  id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER DEFAULT 0, weekday INTEGER DEFAULT 1,
+  hour INTEGER DEFAULT 9, skip_empty INTEGER DEFAULT 1, last_run INTEGER DEFAULT 0
+)`, () => db.run('INSERT OR IGNORE INTO set_report_config (id) VALUES (1)'));
+// channel_id '' = « ne pas envoyer » choisi à la main ; série absente = association automatique
+db.run(`CREATE TABLE IF NOT EXISTS set_report_channels (set_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL)`);
+// Dernier rapport de chaque série : valeurs des cartes, pour l'évolution d'une semaine à l'autre
+db.run(`CREATE TABLE IF NOT EXISTS set_report_history (set_id TEXT PRIMARY KEY, at INTEGER NOT NULL, snapshot TEXT NOT NULL, channel_id TEXT)`);
+const SET_REPORT_GAP_MS = 20000;
+let _setReportRun = null;   // { started, done, total, sent, skipped, errors } pendant un envoi
+
+async function setReportSets() {
+  return dbAll(`SELECT set_id AS setId, MAX(set_name) AS setName, MAX(release_date) AS releaseDate, COUNT(*) AS cards
+                FROM auto_series_cards WHERE release_date <= date('now') GROUP BY set_id ORDER BY MAX(release_date) DESC`);
+}
+// Séries avec leur salon : [{ setId, setName, releaseDate, cards, channelId, channelName, how }]
+// how : 'manuel' | 'auto' | 'off' (désactivé à la main) | null (aucun salon trouvé)
+async function setReportTargets() {
+  const sets = await setReportSets();
+  const channels = cachedChannels.length ? cachedChannels : await refreshChannels();
+  const auto = setReports.matchSetChannels(sets, channels);
+  const manual = new Map((await dbAll('SELECT set_id, channel_id FROM set_report_channels')).map(r => [r.set_id, r.channel_id]));
+  const byId = new Map(channels.map(c => [c.id, c]));
+  return sets.map(s => {
+    if (manual.has(s.setId)) {
+      const id = manual.get(s.setId);
+      if (!id) return { ...s, channelId: null, channelName: null, how: 'off' };
+      return { ...s, channelId: id, channelName: byId.get(id)?.name || '(salon supprimé ?)', how: 'manuel' };
+    }
+    const a = auto.get(s.setId);
+    return a ? { ...s, channelId: a.channel.id, channelName: a.channel.name, how: 'auto' } : { ...s, channelId: null, channelName: null, how: null };
+  });
+}
+async function buildSetReportFor(set) {
+  const cards = await dbAll('SELECT card_name, card_number, set_id, set_name FROM auto_series_cards WHERE set_id = ?', [set.setId]);
+  const cotes = await cardCotesFor(cards);
+  // Ventes non gradées des 14 derniers jours (semaine en cours + précédente)
+  const since = Date.now() - 14 * 86400000;
+  const data = await pricesSoldRows();
+  const seen = new Set(), sales = [];
+  for (const c of cards) {
+    for (const r of data.byNum.get(pricesNumKey(c.card_number)) || []) {
+      if (seen.has(r) || !sameCard(r.card_name, r.card_number, c.card_name, c.card_number)) continue;
+      if (detectGrade(r.title || '') || !isUsableSale(r.title || '')) continue;
+      const at = parseSoldDate(r.sold_date, r.created_at);
+      if (!at || at < since) continue;
+      seen.add(r);
+      sales.push({ name: c.card_name, number: c.card_number, price: require('./cote').sellerPrice(r.price, r.source || ''), at });
+    }
+    await yieldLoop();
+  }
+  const prev = await dbGet('SELECT snapshot FROM set_report_history WHERE set_id = ?', [set.setId]);
+  return setReports.buildSetReport({
+    setName: set.setName, totalCards: cards.length, cotes: cotes.filter(Boolean), sales,
+    previous: prev ? JSON.parse(prev.snapshot) : null,
+  });
+}
+function setReportEmbed(rep) {
+  return new EmbedBuilder().setTitle(rep.title.slice(0, 256)).setDescription(rep.description).setColor(0x3B82F6)
+    .addFields(rep.fields).setTimestamp().setFooter({ text: 'PokéBot • rapport hebdomadaire de la série' });
+}
+// Envoie le rapport d'une série dans son salon. save = false : essai (l'historique ne bouge pas).
+async function sendSetReport(set, channelId, { save = true } = {}) {
+  if (!discordClient || !discordReady) throw new Error('Bot Discord non connecté');
+  const rep = await buildSetReportFor(set);
+  const channel = await discordClient.channels.fetch(channelId);
+  await channel.send({ embeds: [setReportEmbed(rep)] });
+  if (save) await dbRun('INSERT OR REPLACE INTO set_report_history (set_id, at, snapshot, channel_id) VALUES (?,?,?,?)',
+    [set.setId, Date.now(), JSON.stringify(rep.snapshot), channelId]);
+  return rep;
+}
+async function runSetReports() {
+  if (_setReportRun) return;
+  const cfg = await dbGet('SELECT * FROM set_report_config WHERE id = 1');
+  const targets = (await setReportTargets()).filter(t => t.channelId);
+  _setReportRun = { started: Date.now(), done: 0, total: targets.length, sent: 0, skipped: 0, errors: 0 };
+  await dbRun('UPDATE set_report_config SET last_run = ? WHERE id = 1', [Date.now()]);
+  try {
+    for (const t of targets) {
+      try {
+        const rep = await buildSetReportFor(t);
+        if (rep.empty && cfg?.skip_empty) { _setReportRun.skipped++; continue; }
+        const channel = await discordClient.channels.fetch(t.channelId);
+        await channel.send({ embeds: [setReportEmbed(rep)] });
+        await dbRun('INSERT OR REPLACE INTO set_report_history (set_id, at, snapshot, channel_id) VALUES (?,?,?,?)',
+          [t.setId, Date.now(), JSON.stringify(rep.snapshot), t.channelId]);
+        _setReportRun.sent++;
+        await new Promise(r => setTimeout(r, SET_REPORT_GAP_MS));
+      } catch (e) { _setReportRun.errors++; console.error(`rapport ${t.setName}:`, e.message); }
+      finally { _setReportRun.done++; }
+    }
+    console.log(`📰 Rapports par série : ${_setReportRun.sent} envoyés, ${_setReportRun.skipped} sans données, ${_setReportRun.errors} erreurs`);
+  } finally { _setReportRun = null; }
+}
+// Toutes les 10 min : le jour et l'heure choisis (heure de la machine), une fois par jour,
+// seulement quand les cotes du jour sont calculées (sinon on réessaie au passage suivant).
+setInterval(async () => {
+  try {
+    if (_setReportRun || !discordReady || !cardCotesFresh()) return;
+    const cfg = await dbGet('SELECT * FROM set_report_config WHERE id = 1');
+    if (!cfg?.enabled) return;
+    const now = new Date(), dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (now.getDay() !== cfg.weekday || now.getHours() < cfg.hour || (cfg.last_run || 0) >= dayStart) return;
+    runSetReports().catch(e => console.error('rapports par série:', e.message));
+  } catch (e) { console.error('rapports par série:', e.message); }
+}, 10 * 60000);
+
+app.get('/api/set-reports', requireAdmin, async (req, res) => {
+  try {
+    const cfg = await dbGet('SELECT enabled, weekday, hour, skip_empty AS skipEmpty, last_run AS lastRun FROM set_report_config WHERE id = 1');
+    const last = new Map((await dbAll('SELECT set_id, at FROM set_report_history')).map(r => [r.set_id, r.at]));
+    const sets = (await setReportTargets()).map(t => ({ ...t, lastSent: last.get(t.setId) || null }));
+    res.json({ success: true, config: cfg, sets, running: _setReportRun, ready: discordReady });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+app.post('/api/set-reports/config', requireAdmin, async (req, res) => {
+  const { enabled, weekday, hour, skipEmpty } = req.body || {};
+  const wd = parseInt(weekday, 10), h = parseInt(hour, 10);
+  if (!(wd >= 0 && wd <= 6) || !(h >= 0 && h <= 23)) return res.json({ success: false, error: 'Jour ou heure invalide' });
+  try {
+    await dbRun('UPDATE set_report_config SET enabled = ?, weekday = ?, hour = ?, skip_empty = ? WHERE id = 1', [enabled ? 1 : 0, wd, h, skipEmpty ? 1 : 0]);
+    res.json({ success: true });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// Association à la main : channelId = ID d'un salon, '' = ne pas envoyer, null = revenir à l'automatique
+app.post('/api/set-reports/channel', requireAdmin, async (req, res) => {
+  const { setId, channelId } = req.body || {};
+  if (!setId || typeof setId !== 'string') return res.json({ success: false, error: 'Série manquante' });
+  try {
+    if (channelId === null || channelId === undefined) await dbRun('DELETE FROM set_report_channels WHERE set_id = ?', [setId]);
+    else {
+      if (channelId && !(await isValidGuildChannel(channelId))) return res.json({ success: false, error: 'Salon Discord invalide' });
+      await dbRun('INSERT OR REPLACE INTO set_report_channels (set_id, channel_id) VALUES (?, ?)', [setId, channelId]);
+    }
+    res.json({ success: true });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// Essai : rapport d'une série envoyé dans le salon choisi (#test-bot) ou dans le sien, sans toucher à l'historique
+app.post('/api/set-reports/test', requireAdmin, async (req, res) => {
+  const { setId, channelId } = req.body || {};
+  try {
+    const t = (await setReportTargets()).find(x => x.setId === setId);
+    if (!t) return res.json({ success: false, error: 'Série introuvable' });
+    const target = channelId || t.channelId;
+    if (!target) return res.json({ success: false, error: 'Aucun salon pour cette série' });
+    if (!(await isValidGuildChannel(target))) return res.json({ success: false, error: 'Salon Discord invalide' });
+    await sendSetReport(t, target, { save: false });
+    res.json({ success: true });
+  } catch (e) { res.json({ success: false, error: publicError(e) }); }
+});
+// Envoi immédiat de tous les rapports (en arrière-plan, étalé)
+app.post('/api/set-reports/run', requireAdmin, (req, res) => {
+  if (!discordReady) return res.json({ success: false, error: 'Bot Discord non connecté' });
+  if (_setReportRun) return res.json({ success: false, error: 'Envoi déjà en cours' });
+  if (!cardCotesFresh()) return res.json({ success: false, error: 'Cotes du jour pas encore calculées, réessaie plus tard' });
+  runSetReports().catch(e => console.error('rapports par série:', e.message));
+  res.json({ success: true });
+});
+
 // GET /api/goals-summary → pour l'Accueil : reste à acheter et bonnes affaires par objectif (cache 30 min)
 // Calcul toujours en arrière-plan, jamais dans la requête : sur le Pi il peut prendre plusieurs minutes
 // tant que les cotes ne sont pas calculées d'avance (premier démarrage), et il bloquait tout le site.

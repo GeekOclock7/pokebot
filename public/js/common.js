@@ -577,6 +577,7 @@ function cataloguePaneHtml(idle) {
       <h2 class="goals-title page-title">Réglages Discord</h2>
       <p class="discord-modal-sub">Salon où envoyer les résultats d'analyse avec le bouton « Envoyer sur Discord ».</p>
       <div id="discordPaneSlot"></div>
+      <div id="setReportsContent"></div>
     </div>`;
 }
 
