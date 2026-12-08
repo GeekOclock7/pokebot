@@ -1352,6 +1352,7 @@ async function pricesSoldRows() {
 const pricesSeg = s => s?.estimate ? {
   median: s.estimate.median, min: s.estimate.min, max: s.estimate.max, count: s.estimate.count,
   days: s.estimate.days, confidence: s.estimate.confidence?.level || null, trend7: s.trend7, trend30: s.trend30,
+  lastAt: s.estimate.lastAt || null,
 } : null;
 // ── ESTIMATION INDICATIVE PAR LES ANNONCES (22 nov. 2026, choix du user) ─────────────────────
 // Moins de 5 ventes : pas de cote fiable. Les annonces eBay en ligne déjà suivies (achats immédiats,
@@ -4840,6 +4841,15 @@ const SWEEP_DAILY_CALLS = 1750;              // pages de balayage par journée e
 const SWEEP_MAX_PAGES = 50;                  // eBay : offset + limit ≤ 10 000
 const SWEEP_SET_INTERVAL_MS = 22 * 3600000;  // une série au plus une fois par jour
 const SWEEP_BIG_SET_INTERVAL_MS = 7 * 86400000; // séries > 10 000 résultats (jamais complètes) : 1 fois/semaine
+// 8 déc. 2026 (demande du user, cotes des cartes récentes en retard) : la dernière série est balayée
+// toutes les 6 h au lieu d'une fois par jour. Une annonce mise en ligne puis vendue entre deux balayages
+// n'est jamais vue ; sur une série qui vient de sortir, c'est fréquent. Les pages en plus (3 passages
+// de plus par jour, ~25-50 pages chacun) s'ajoutent au plafond quotidien du balayage, dans la limite de
+// SWEEP_LATEST_EXTRA_MAX ; le budget des lectures une par une (ebayCheckGapMs) en tient compte via sweepReserve.
+const SWEEP_LATEST_INTERVAL_MS = 6 * 3600000;
+const SWEEP_LATEST_EXTRA_MAX = 200;          // pages/jour au plus en plus pour la dernière série
+let _sweepLatestExtra = 0;                    // pages/jour en plus estimées (d'après son dernier balayage)
+const sweepDailyCap = () => SWEEP_DAILY_CALLS + _sweepLatestExtra;
 // 22 nov. 2026 : une série de plus de 10 000 résultats (151 : 11 765, promos : 10 635) n'était jamais
 // balayée en entier, donc aucune disparition n'y était repérée. Elle est désormais découpée en
 // tranches de prix (filtre price de la Browse API), chacune sous la limite eBay des 10 000.
@@ -4853,25 +4863,31 @@ const _sweepApiCount = { day: '', n: 0 };
 function sweepCallsToday() { return _sweepApiCount.day === ebayQuotaDay() ? _sweepApiCount.n : 0; }
 // Appels à réserver d'ici la remise à zéro eBay (budget des lectures, ebayCheckGapMs)
 function sweepReserve(msLeft) {
-  return Math.max(0, Math.min(Math.min(SWEEP_DAILY_CALLS, _sweepPagesPerDay) - sweepCallsToday(), Math.ceil(msLeft / SWEEP_EVERY_MS)));
+  return Math.max(0, Math.min(Math.min(sweepDailyCap(), _sweepPagesPerDay) - sweepCallsToday(), Math.ceil(msLeft / SWEEP_EVERY_MS)));
 }
 async function nextSetToSweep() {
   const rows = await dbAll(`SELECT c.set_id, MAX(c.set_name) AS set_name, s.last_sweep_start, s.last_sweep_total, s.last_sweep_complete
                             FROM auto_series_cards c LEFT JOIN auto_series_sets s ON s.set_id = c.set_id
                             WHERE c.release_date <= date('now') GROUP BY c.set_id`);
   const now = Date.now();
+  const latest = await latestSeriesIds().catch(() => []);
   // Série trop grosse même découpée en tranches de prix (aucune aujourd'hui) : 1 fois/semaine
   const big = r => r.last_sweep_complete === 0 && (r.last_sweep_total || 0) > SWEEP_MAX_PAGES * 200 * SWEEP_PRICE_SLICES.length;
-  _sweepPagesPerDay = Math.ceil(rows.reduce((n, r) => n + (r.last_sweep_total == null ? 10
+  const isLatest = r => latest.includes(r.set_id) && !big(r);
+  const intervalOf = r => big(r) ? SWEEP_BIG_SET_INTERVAL_MS : isLatest(r) ? SWEEP_LATEST_INTERVAL_MS : SWEEP_SET_INTERVAL_MS;
+  const pagesOf = r => r.last_sweep_total == null ? 10
       : (r.last_sweep_total > SWEEP_MAX_PAGES * 200 ? Math.ceil((r.last_sweep_total + 1) / 200) + SWEEP_PRICE_SLICES.length
-                                                     : Math.ceil((r.last_sweep_total + 1) / 200)))
-    * (big(r) ? SWEEP_SET_INTERVAL_MS / SWEEP_BIG_SET_INTERVAL_MS : 1), 0));
-  return rows.filter(r => now - (r.last_sweep_start || 0) >= (big(r) ? SWEEP_BIG_SET_INTERVAL_MS : SWEEP_SET_INTERVAL_MS))
-    .sort((a, b) => (a.last_sweep_start || 0) - (b.last_sweep_start || 0))[0] || null;
+                                                     : Math.ceil((r.last_sweep_total + 1) / 200));
+  _sweepLatestExtra = Math.min(SWEEP_LATEST_EXTRA_MAX, Math.ceil(rows.filter(isLatest)
+    .reduce((n, r) => n + pagesOf(r) * (SWEEP_SET_INTERVAL_MS / SWEEP_LATEST_INTERVAL_MS - 1), 0)));
+  _sweepPagesPerDay = Math.ceil(rows.reduce((n, r) => n + pagesOf(r) * (SWEEP_SET_INTERVAL_MS / intervalOf(r)), 0));
+  const due = rows.filter(r => now - (r.last_sweep_start || 0) >= intervalOf(r));
+  // Dernière série due : passe avant les autres (sinon elle attendrait la fin du tour de 184 séries)
+  return due.find(isLatest) || due.sort((a, b) => (a.last_sweep_start || 0) - (b.last_sweep_start || 0))[0] || null;
 }
 async function sweepNextSeriesPage() {
   if (_ebayBgBusy || !EBAY_CLIENT_ID || !ebayBackgroundQuotaLeft() || !loadSeriesAuto().enabled) return;
-  if (sweepCallsToday() >= SWEEP_DAILY_CALLS) return;
+  if (sweepCallsToday() >= sweepDailyCap()) return;
   const lock = bgAcquire();
   if (!lock) return;
   try {
@@ -9452,7 +9468,7 @@ const HEALTH_CRAWLERS = [
   { key: 'ebay-series',    label: 'Repérage des séries eBay',          src: 'eBay',     everyMs: SERIES_SCAN_EVERY_MS,  staleMs: 3 * 3600000, ebay: true, series: true,
     desc: 'Parcourt les séries du catalogue sur la Browse API pour trouver de nouvelles annonces.' },
   { key: 'ebay-sweep',     label: 'Balayage des séries eBay',          src: 'eBay',     everyMs: SWEEP_EVERY_MS,        staleMs: 6 * 3600000, ebay: true, series: true,
-    desc: 'Parcourt chaque série en entier une fois par jour ; les annonces disparues sont relues en priorité pour repérer les ventes.' },
+    desc: 'Parcourt chaque série en entier une fois par jour (la dernière série toutes les 6 h) ; les annonces disparues sont relues en priorité pour repérer les ventes.' },
   { key: 'ebay-cards',     label: 'Relevé eBay des cartes suivies',    src: 'eBay',     everyMs: EBAY_SCAN_EVERY_MS,    staleMs: null, ebay: true,
     desc: 'Cherche les nouvelles annonces des cartes du Suivi et des alertes.' },
   { key: 'vinted-sales',   label: 'Vérification des ventes Vinted',    src: 'Vinted',   everyMs: VINTED_CHECK_EVERY_MS, staleMs: 60 * 60000,

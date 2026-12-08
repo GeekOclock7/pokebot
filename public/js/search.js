@@ -478,7 +478,7 @@ function renderResults(data) {
 /* ── CARDMARKET (moyennes publiées, via TCGdex) ── */
 // Estimation = cote 90 j (vraies ventes enregistrées), en premier et bien visible
 function renderEstimateHero(cote, variant = '') {
-  // Période la plus récente avec assez de ventes (7, 14, 30 ou 90 j), calculée dans cote.js.
+  // Période la plus récente avec assez de ventes (3, 7, 14, 30 ou 90 j), calculée dans cote.js.
   // Variante choisie (Reverse, Tampon…) : sa propre cote ; Normale / Toutes : la cote normale.
   const seg = variant && variant !== 'Normale' ? cote?.graded?.[variant] : cote?.raw;
   const r = seg?.estimate;
@@ -493,6 +493,7 @@ function renderEstimateHero(cote, variant = '') {
       ${tile('Ventes', r.count)}
       ${tile('Plus bas', fmtEur(r.min))}
       ${tile('Plus haut', fmtEur(r.max))}
+      ${r.lastAt ? tile('Dernière vente', lastSaleText(r.lastAt)) : ''}
       ${r.removed ? tile('Écartés', `${r.removed} prix aberrant${r.removed > 1 ? 's' : ''}`) : ''}
     </div>
     <div class="an-note" title="Prix fixés par les vendeurs, frais de protection acheteur eBay retirés pour comparer avec Vinted">Prix vendeur, hors frais${cote.lang === 'toutes' ? ' · toutes langues (carte jamais sortie en français)' : ' · cartes FR'}</div>
