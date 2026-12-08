@@ -33,3 +33,7 @@ Thumbs.db
 
 # Script de nettoyage local (reste sur le PC)
 cleanup.js
+
+# Fichiers d état écrits par le Pi
+sauvegarde-etat.json
+.derniere-sauvegarde-pc
