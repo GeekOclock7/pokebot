@@ -54,6 +54,27 @@ cd ~/pokemon-bot && bash deploy/install-pi.sh
 
 L'installation dure 15 à 30 minutes sur un Pi 3. À la fin, elle affiche le **lien public** (`https://…trycloudflare.com`).
 
+## Mettre à jour le code (depuis GitHub)
+
+Depuis le 8 déc. 2026, GitHub (`GeekOclock7/pokebot`, branche `main`) est la seule référence du code : plus de copie de fichiers à la main.
+
+**Une seule fois**, pour relier le dossier du Pi à GitHub (sur le Pi, via `ssh`) :
+
+```
+curl -fsSL https://raw.githubusercontent.com/GeekOclock7/pokebot/main/deploy/passer-a-git.sh -o /tmp/passer-a-git.sh
+bash /tmp/passer-a-git.sh
+```
+
+Le script vérifie qu'une sauvegarde de la base a moins de 24 h, garde une copie du code actuel, recopie les ID Discord dans `.env`, puis remplace le code par celui de GitHub (les données ne bougent pas).
+
+**Ensuite, à chaque mise à jour** :
+
+```
+bash ~/pokemon-bot/deploy/mettre-a-jour.sh
+```
+
+Il montre les nouveautés, télécharge, vérifie le code (et revient en arrière tout seul en cas d'erreur), puis propose de redémarrer si besoin. Les réglages propres au Pi (ID Discord, mots de passe, clés eBay) restent dans `.env`, jamais sur GitHub.
+
 ## Au quotidien
 
 - Le site et le tunnel démarrent tout seuls quand le Pi s'allume.
