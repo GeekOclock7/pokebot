@@ -299,6 +299,19 @@ function confidenceText(est) {
   return `<span style="color:${CONFIDENCE_COLOR[c.level] || 'var(--t2)'}">Confiance ${c.level}${why}</span>`;
 }
 
+// Cote sur moins de 5 ventes (8 déc. 2026) : « peu fiable » affiché clairement partout où la cote apparaît
+const COTE_MIN_SALES = 5;
+function lowSalesHtml(est, long = false) {
+  const n = est?.count || 0;
+  if (!n || n >= COTE_MIN_SALES) return '';
+  return `<span class="ct-warn" title="Moins de ${COTE_MIN_SALES} ventes : la cote peut être loin du vrai prix">${long ? `Cote peu fiable : ${n} vente${n > 1 ? 's' : ''} seulement` : 'peu fiable'}</span>`;
+}
+// Ventes d'annonces eBay qui acceptaient les offres : le prix payé a pu être plus bas (eBay ne le publie pas)
+function offersText(est) {
+  const n = est?.offers || 0;
+  return n ? `${n} vente${n > 1 ? 's' : ''} avec offre possible ou acceptée (prix affiché gardé, prix payé peut-être plus bas)` : '';
+}
+
 // Ancienneté de la dernière vente prise dans la cote (8 déc. 2026) : « aujourd'hui », « hier », « il y a 5 j »
 function lastSaleText(at) {
   if (!at) return '';

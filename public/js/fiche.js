@@ -21,7 +21,7 @@ async function openCardSheet(c) {
   _sheetCard = c;
   if (c.setId && typeof ctLoadImages === 'function' && !_ctImages[c.setId]) await ctLoadImages([c.setId]);
   document.getElementById('ctOverlay')?.remove();
-  const line = (label, s) => `<tr><td>${escHtml(label)}</td><td class="ct-r"><b>${ctEur(s.median)}</b></td><td class="ct-r">${ctEur(s.min)} – ${ctEur(s.max)}</td><td class="ct-r">${s.count} · ${s.days} j${s.lastAt ? `<br><span class="ct-sub">dernière ${lastSaleText(s.lastAt)}</span>` : ''}</td><td style="color:${CONFIDENCE_COLOR[s.confidence] || 'var(--t2)'}">${escHtml(s.confidence || '')}</td></tr>`;
+  const line = (label, s) => `<tr><td>${escHtml(label)}</td><td class="ct-r"><b>${ctEur(s.median)}</b></td><td class="ct-r">${ctEur(s.min)} – ${ctEur(s.max)}</td><td class="ct-r">${s.count} · ${s.days} j${lowSalesHtml(s) ? `<br>${lowSalesHtml(s)}` : ''}${s.lastAt ? `<br><span class="ct-sub">dernière ${lastSaleText(s.lastAt)}</span>` : ''}</td><td style="color:${CONFIDENCE_COLOR[s.confidence] || 'var(--t2)'}">${escHtml(s.confidence || '')}</td></tr>`;
   const rows = [
     c.price ? line(c.holoSplit ? 'Holo (NM / M / E)' : 'Normale (NM / M / E)', c.price) : '',
     ...Object.entries(c.variants || {}).map(([k, v]) => line(k, v)),
@@ -43,6 +43,8 @@ async function openCardSheet(c) {
         <div class="ct-modal-name">${escHtml(c.name)}</div>
         <div class="ct-sub">${escHtml(c.number)} · ${escHtml(c.setName || '')}</div>
         <div class="ct-modal-price">${shown ? (shown.kind === 'indicatif' ? '≈ ' : '') + ctEur(shown.value) : 'Pas de vente enregistrée'}</div>
+        ${shown && shown.kind !== 'indicatif' && lowSalesHtml(c.price) ? `<div class="ct-sub">${lowSalesHtml(c.price, true)}</div>` : ''}
+        ${shown && shown.kind !== 'indicatif' && c.price?.offers ? `<div class="ct-sub">${offersText(c.price)}</div>` : ''}
         ${shown?.kind === 'indicatif' ? `<div class="ct-sub">Estimation indicative : aucune vente enregistrée, d'après les annonces en ligne</div>` : ''}
         ${c.price?.trend7 != null || c.price?.trend30 != null ? `<div class="ct-sub">Tendance : ${c.price.trend7 != null ? ctPct(c.price.trend7) + ' sur 7 j' : ''}${c.price.trend7 != null && c.price.trend30 != null ? ' · ' : ''}${c.price.trend30 != null ? ctPct(c.price.trend30) + ' sur 30 j' : ''}</div>` : ''}
         <button class="btn-primary" style="margin-top:12px" onclick="sheetAnalyse(_sheetCard)">Lancer une analyse</button>
