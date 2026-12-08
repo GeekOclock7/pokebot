@@ -21,7 +21,7 @@ async function openCardSheet(c) {
   _sheetCard = c;
   if (c.setId && typeof ctLoadImages === 'function' && !_ctImages[c.setId]) await ctLoadImages([c.setId]);
   document.getElementById('ctOverlay')?.remove();
-  const line = (label, s) => `<tr><td>${escHtml(label)}</td><td class="ct-r"><b>${ctEur(s.median)}</b></td><td class="ct-r">${ctEur(s.min)} – ${ctEur(s.max)}</td><td class="ct-r">${s.count} · ${s.days} j</td><td style="color:${CONFIDENCE_COLOR[s.confidence] || 'var(--t2)'}">${escHtml(s.confidence || '')}</td></tr>`;
+  const line = (label, s) => `<tr><td>${escHtml(label)}</td><td class="ct-r"><b>${ctEur(s.median)}</b></td><td class="ct-r">${ctEur(s.min)} – ${ctEur(s.max)}</td><td class="ct-r">${s.count} · ${s.days} j${s.lastAt ? `<br><span class="ct-sub">dernière ${lastSaleText(s.lastAt)}</span>` : ''}</td><td style="color:${CONFIDENCE_COLOR[s.confidence] || 'var(--t2)'}">${escHtml(s.confidence || '')}</td></tr>`;
   const rows = [
     c.price ? line(c.holoSplit ? 'Holo (NM / M / E)' : 'Normale (NM / M / E)', c.price) : '',
     ...Object.entries(c.variants || {}).map(([k, v]) => line(k, v)),

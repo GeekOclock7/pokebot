@@ -299,6 +299,14 @@ function confidenceText(est) {
   return `<span style="color:${CONFIDENCE_COLOR[c.level] || 'var(--t2)'}">Confiance ${c.level}${why}</span>`;
 }
 
+// Ancienneté de la dernière vente prise dans la cote (8 déc. 2026) : « aujourd'hui », « hier », « il y a 5 j »
+function lastSaleText(at) {
+  if (!at) return '';
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const days = Math.max(0, Math.ceil((d0.getTime() - at) / 86400000));
+  return days === 0 ? 'aujourd\'hui' : days === 1 ? 'hier' : `il y a ${days} j`;
+}
+
 // Valeur texte passée en argument d'un onclick="..." : escHtml seul ne suffit pas
 // (le navigateur redécode &#039; en ' avant d'exécuter le code) → chaîne JSON échappée.
 function jsArg(v) { return escHtml(JSON.stringify(String(v ?? ''))); }

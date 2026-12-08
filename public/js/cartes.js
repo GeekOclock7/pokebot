@@ -957,7 +957,7 @@ function renderTrackingCard(item, stats) {
       ${trVariantLine(item.cote, item.variant || 'Normale')}
     </div>
     ${item.cote?.estimate?.count ? `
-    <div class="tracking-card-stats" title="Estimation = prix du milieu des ventes réelles de la période la plus récente qui en a assez (7, 14, 30 ou 90 j)">
+    <div class="tracking-card-stats" title="Estimation = prix du milieu des ventes réelles de la période la plus récente qui en a assez (3 j si au moins 8 ventes, sinon 7, 14, 30 ou 90 j)">
       <div class="tracking-stat"><div class="tracking-stat-val" style="color:var(--green)">${fmtEur(item.cote.estimate.median)}</div><div class="tracking-stat-lbl">Estim. ${item.cote.estimate.days} j</div></div>
       <div class="tracking-stat"><div class="tracking-stat-val">${Number(item.cote.estimate.min).toFixed(0)}–${Number(item.cote.estimate.max).toFixed(0)} €</div><div class="tracking-stat-lbl">Fourchette</div></div>
       <div class="tracking-stat"><div class="tracking-stat-val">${item.cote.estimate.count}</div><div class="tracking-stat-lbl">Ventes</div></div>

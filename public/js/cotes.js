@@ -203,7 +203,7 @@ function ctCardHtml(c) {
   const shown = ctShown(c);
   const weak = false; // (étape 4 lisibilité) plus d'orange : seul « peu fiable » reste signalé
   const meta = !shown ? '' : shown.kind === 'indicatif' ? `indicatif · ${c.indicative.asks} annonces en ligne`
-    : `${p.count} vente${p.count > 1 ? 's' : ''} · ${p.days} j${p.count < 5 ? ' · <span class="ct-warn">peu fiable</span>' : ''}`;
+    : `${p.count} vente${p.count > 1 ? 's' : ''} · ${p.days} j${p.count < 5 ? ' · <span class="ct-warn">peu fiable</span>' : ''}${p.lastAt ? ` · dernière ${lastSaleText(p.lastAt)}` : ''}`;
   const trend = p?.trend30 != null ? `<span class="ct-trend ${p.trend30 > 0 ? 'up' : p.trend30 < 0 ? 'down' : ''}">${ctPct(p.trend30)} / 30 j</span>` : '';
   const vars = Object.entries(c.variants || {}).map(([k, v]) => `<span class="ct-var">${escHtml(k)} ${ctEur(v.median)}</span>`).join('');
   return `<div class="ct-card" onclick="ctOpen(${c._i})" title="Voir le détail">

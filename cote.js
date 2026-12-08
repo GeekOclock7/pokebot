@@ -10,7 +10,11 @@ const MIN_SALES = 5;          // en dessous : "pas assez de ventes", pas de verd
 const GOOD_DEAL_MAX = 0.85;   // < 85 % de la médiane → bonne affaire
 const TOO_EXPENSIVE_MIN = 1.15; // > 115 % de la médiane → trop cher
 const DAY_MS = 86400000;
-const ESTIMATE_WINDOWS = [7, 14, 30, 90];
+// 8 déc. 2026 (demande du user, cartes récentes en retard) : période de 3 j en tête, mais seulement
+// avec au moins 8 ventes (5 ventes sur 3 j = trop peu pour une médiane stable). Une carte qui vient
+// de sortir et se vend beaucoup suit ainsi la baisse au lieu de garder ~3-4 j de retard (médiane 7 j).
+const ESTIMATE_WINDOWS = [3, 7, 14, 30, 90];
+const WINDOW_MIN_SALES = { 3: 8 };
 
 // ─── Date de vente ──────────────────────────────────────────────────────────
 // eBay FR : "Vendu le  20 sept. 2026" ; eBay US : "Sold  Sep 20, 2026".
@@ -260,10 +264,12 @@ function trimKeepManual(list) {
 function estimateFor(sales, now, upTo = Infinity) {
   for (const days of ESTIMATE_WINDOWS) {
     const all = sales.filter(s => s.at > now - days * DAY_MS && s.at <= upTo);
-    if (all.length >= MIN_SALES || days === COTE_DAYS) {
+    if (all.length >= (WINDOW_MIN_SALES[days] || MIN_SALES) || days === COTE_DAYS) {
       const { kept: p, removed } = trimKeepManual(all);
+      // Date de la vente la plus récente de la période (affichée : « dernière vente il y a N j »)
+      const lastAt = all.reduce((m, s) => Math.max(m, s.at), 0) || null;
       return p.length ? { days, count: p.length, removed, median: round2(median(p)), min: round2(Math.min(...p)), max: round2(Math.max(...p)),
-        confidence: confidenceOf(p, days) } : null;
+        confidence: confidenceOf(p, days), lastAt } : null;
     }
   }
   return null;
@@ -280,7 +286,7 @@ function statsFor(sales, now) {
   }
   // Estimation sur la période la plus récente qui a assez de ventes (choix du user,
   // 18 oct. 2026) : les cartes qui viennent de sortir changent de prix chaque semaine,
-  // une médiane sur 90 j serait en retard. 7 j si ≥ 5 ventes, sinon 14, 30, puis 90 j.
+  // une médiane sur 90 j serait en retard. 3 j si ≥ 8 ventes (8 déc.), 7 j si ≥ 5 ventes, sinon 14, 30, puis 90 j.
   return {
     sources,
     estimate: estimateFor(sales, now),
