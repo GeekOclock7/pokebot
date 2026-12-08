@@ -505,6 +505,9 @@ db.run(`ALTER TABLE sold_items ADD COLUMN excluded INTEGER DEFAULT 0`, () => {})
 db.run(`ALTER TABLE sold_items ADD COLUMN manual INTEGER DEFAULT 0`, () => {});
 // 22 nov. 2026 : variante lue sur la fiche eBay (Finition…) quand le titre n'en dit rien
 db.run(`ALTER TABLE sold_items ADD COLUMN variant TEXT`, () => {});
+// 8 déc. 2026 : offres eBay (voir cote.js OFFER_POSSIBLE / OFFER_ACCEPTED). 1 = l'annonce acceptait
+// les offres (Browse API buyingOptions BEST_OFFER), 2 = « offre acceptée » lue sur la page des ventes
+db.run(`ALTER TABLE sold_items ADD COLUMN offer INTEGER`, () => {});
 
 // Résultats des tâches planifiées (consultation sans Discord)
 db.run(`CREATE TABLE IF NOT EXISTS task_results (
@@ -520,16 +523,18 @@ db.run(`CREATE TABLE IF NOT EXISTS task_results (
 // Stocker les ventes individuelles sans doublons (UNIQUE sur link)
 // Toutes les ventes sont gardées : la langue est triée au calcul de la cote (français
 // uniquement, sauf pour une carte qui n'existe pas en français — voir coteRowsFor).
+// Vente eBay conclue par une offre : eBay barre le prix affiché et cache le montant payé (8 déc. 2026)
+const OFFER_ACCEPTED_RE = /offre\s+(directe\s+)?accept|best\s+offer\s+accepted/i;
 async function storeSoldItems(cardName, cardNumber, items, source='finding') {
   let stored = 0;
   for (const item of items) {
     if (!item.link || !item.price) continue;
     try {
       await dbRun(
-        `INSERT OR IGNORE INTO sold_items (card_name, card_number, title, price, currency, sold_date, link, img, condition, country, source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR IGNORE INTO sold_items (card_name, card_number, title, price, currency, sold_date, link, img, condition, country, source, offer)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [cardName, cardNumber||'', item.title||'', item.price, item.currency||'€',
-         item.date||'', item.link, item.img||'', item.condition||'', item.country||'FR', source]
+         item.date||'', item.link, item.img||'', item.condition||'', item.country||'FR', source, item.offerAccepted ? 2 : null]
       );
       stored++;
     } catch(err) { console.error(`💾 BDD storeSoldItems erreur (${item.link}):`, err.message); }
@@ -587,7 +592,7 @@ const { computeCote, coteHistory, verdictFor, detectGrade, variantOf, variantFro
 const { imageSimilarity } = require('./image-match');
 const { getCardmarketPrice, getCardImageUrl, existsInFrench, getCardVariants } = require('./cardmarket');
 const loadSoldRowsForCote = () => dbAll(
-  `SELECT card_name, card_number, title, price, sold_date, created_at, source, condition, manual, link, variant FROM sold_items
+  `SELECT card_name, card_number, title, price, sold_date, created_at, source, condition, manual, link, variant, offer FROM sold_items
    WHERE created_at > datetime('now', '-200 days') AND (excluded IS NULL OR excluded = 0)`);
 // Ventes retenues pour une carte : cartes françaises uniquement (choix du user, 19 oct.
 // 2026), sauf si la carte n'a jamais été imprimée en français (TCGdex) — alors toutes
@@ -1285,7 +1290,7 @@ app.get('/api/cote/sales', requireAdmin, async (req, res) => {
   const number = typeof req.query.number === 'string' ? req.query.number.slice(0, 30) : '';
   if (!name) return res.status(400).json({ success: false, error: 'name requis' });
   try {
-    const rows = await dbAll(`SELECT id, card_name, card_number, title, price, sold_date, created_at, link, img, source, excluded, condition
+    const rows = await dbAll(`SELECT id, card_name, card_number, title, price, sold_date, created_at, link, img, source, excluded, condition, offer
                               FROM sold_items WHERE created_at > datetime('now', '-200 days')`);
     const since = Date.now() - 90 * 86400000;
     const sales = (await coteRowsFor(rows, name, number)).rows
@@ -1302,7 +1307,7 @@ app.get('/api/cote/history', requireAdmin, async (req, res) => {
   const number = typeof req.query.number === 'string' ? req.query.number.slice(0, 30) : '';
   if (!name) return res.status(400).json({ success: false, error: 'name requis' });
   try {
-    const rows = await dbAll(`SELECT card_name, card_number, title, price, sold_date, created_at, source, condition, manual, link, variant FROM sold_items
+    const rows = await dbAll(`SELECT card_name, card_number, title, price, sold_date, created_at, source, condition, manual, link, variant, offer FROM sold_items
                               WHERE created_at > datetime('now', '-365 days') AND (excluded IS NULL OR excluded = 0)`);
     const { rows: mine, lang } = await coteRowsFor(rows, name, number);
     // Carte imprimée en holo ET en non holo : courbe « Non holo » séparée (TCGdex, en cache)
@@ -1352,7 +1357,7 @@ async function pricesSoldRows() {
 const pricesSeg = s => s?.estimate ? {
   median: s.estimate.median, min: s.estimate.min, max: s.estimate.max, count: s.estimate.count,
   days: s.estimate.days, confidence: s.estimate.confidence?.level || null, trend7: s.trend7, trend30: s.trend30,
-  lastAt: s.estimate.lastAt || null,
+  lastAt: s.estimate.lastAt || null, offers: s.estimate.offers || 0,
 } : null;
 // ── ESTIMATION INDICATIVE PAR LES ANNONCES (22 nov. 2026, choix du user) ─────────────────────
 // Moins de 5 ventes : pas de cote fiable. Les annonces eBay en ligne déjà suivies (achats immédiats,
@@ -2330,7 +2335,7 @@ async function findCatalogCards(text) {
     .sort((a, b) => (normName(b.card_name) === want) - (normName(a.card_name) === want) || String(b.release_date || '').localeCompare(String(a.release_date || '')));
 }
 function coteLine(label, p) {
-  return `${label} : **${dEur(p.median)}** (confiance ${p.confidence || '?'}, ${p.count} vente${p.count > 1 ? 's' : ''} sur ${p.days} j)`
+  return `${label} : **${dEur(p.median)}** (confiance ${p.confidence || '?'}, ${p.count} vente${p.count > 1 ? 's' : ''} sur ${p.days} j${p.count < 5 ? ', ⚠ cote peu fiable' : ''})`
     + (p.trend30 != null ? `, ${p.trend30 > 0 ? '+' : ''}${String(p.trend30).replace('.', ',')} % sur 30 j` : '');
 }
 async function slashCote(text) {
@@ -3043,7 +3048,7 @@ async function searchEbayScrape({ cardName, cardNumber, country, maxResults, day
       const img = $(el).find('img.s-card__image, .s-card__media-wrapper img').attr('src') || '';
       const cond = $(el).find('.s-card__subtitle').text().trim().split('|')[0].trim();
 
-      rawResults.push({ title, price, date, link, img, condition: cond });
+      rawResults.push({ title, price, date, link, img, condition: cond, offerAccepted: OFFER_ACCEPTED_RE.test($(el).text()) });
     });
   }
 
@@ -3063,7 +3068,7 @@ async function searchEbayScrape({ cardName, cardNumber, country, maxResults, day
       const img = $(el).find('.s-item__image-img').attr('src') || $(el).find('.s-item__image-img').attr('data-src') || '';
       const cond = $(el).find('.SECONDARY_INFO').text().trim();
 
-      rawResults.push({ title, price, date, link, img, condition: cond });
+      rawResults.push({ title, price, date, link, img, condition: cond, offerAccepted: OFFER_ACCEPTED_RE.test($(el).text()) });
     });
   }
 
@@ -4250,7 +4255,7 @@ async function reevalNextNonumSale() {
 }
 setTimeout(() => setInterval(reevalNextNonumSale, 20000), 8 * 60000);
 
-async function recordListingSale(row, price, soldAt, source, aspects = {}, condition = '') {
+async function recordListingSale(row, price, soldAt, source, aspects = {}, condition = '', bestOffer = false) {
   condition = condition || row.condition || '';
   const reason = await saleRejectReason({ ...row, condition }, aspects);
   if (reason) {
@@ -4260,10 +4265,10 @@ async function recordListingSale(row, price, soldAt, source, aspects = {}, condi
   }
   await dbRun('UPDATE tracked_listings SET status = ?, sold_at = ?, price = ?, condition = ? WHERE id = ?', ['sold', soldAt, price, condition || null, row.id]);
   const r = await dbRun(
-    `INSERT OR IGNORE INTO sold_items (card_name, card_number, title, price, currency, sold_date, link, img, condition, country, source, variant)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT OR IGNORE INTO sold_items (card_name, card_number, title, price, currency, sold_date, link, img, condition, country, source, variant, offer)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [row.card_name, row.card_number || '', row.title || '', price, row.currency || '€', ddmmyyyy(soldAt), row.url, row.image || '', condition, 'FR', source,
-     variantFromAspects(aspects)]
+     variantFromAspects(aspects), bestOffer ? 1 : null]
   );
   if (r.changes) { console.log(`💰 Vente ${source} : "${row.card_name}" ${price.toFixed(2)} €`); invalidatePricesCache(row.card_number || ''); }
 }
@@ -5334,6 +5339,7 @@ function parseItemState(it, row) {
     soldQty: av.estimatedSoldQuantity ?? null,
     outOfStock: av.estimatedAvailabilityStatus === 'OUT_OF_STOCK',
     bidCount: it.bidCount ?? row.bid_count,
+    bestOffer: (it.buyingOptions || []).includes('BEST_OFFER'),
     aspects: Object.fromEntries((it.localizedAspects || []).map(a => [a.name, a.value])),
     condition: ((it.conditionDescriptors || []).find(d => /tat de la carte|card condition/i.test(d.name))?.values || [])
       .map(v => v.content).join(' ') || '',
@@ -5366,6 +5372,7 @@ async function ebayItemState(row) {
       endDate: Date.parse(it.itemEndDate) || null,
       availQty: av.estimatedAvailableQuantity ?? null,
       bidCount: it.bidCount ?? row.bid_count,
+      bestOffer: (it.buyingOptions || []).includes('BEST_OFFER'),
       aspects: Object.fromEntries((it.localizedAspects || []).map(a => [a.name, a.value])),
       condition: ((it.conditionDescriptors || []).find(d => /tat de la carte|card condition/i.test(d.name))?.values || [])
         .map(v => v.content).join(' ') || '',
@@ -5383,10 +5390,10 @@ async function recordPartialSale(row, st) {
   const reason = await saleRejectReason({ ...row, condition: st.condition || row.condition || '' }, st.aspects || {});
   if (reason) { console.log(`🚫 Vente partielle écartée : "${row.card_name}" ${price.toFixed(2)} € (${reason})`); return; }
   const r = await dbRun(
-    `INSERT OR IGNORE INTO sold_items (card_name, card_number, title, price, currency, sold_date, link, img, condition, country, source, variant)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT OR IGNORE INTO sold_items (card_name, card_number, title, price, currency, sold_date, link, img, condition, country, source, variant, offer)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [row.card_name, row.card_number || '', row.title || '', price, row.currency || '€', ddmmyyyy(Date.now()), `${row.url}#v${st.soldQty}`,
-     row.image || '', st.condition || row.condition || '', 'FR', 'ebay-achat', variantFromAspects(st.aspects || {})]);
+     row.image || '', st.condition || row.condition || '', 'FR', 'ebay-achat', variantFromAspects(st.aspects || {}), st.bestOffer ? 1 : null]);
   if (r.changes) { console.log(`💰 Vente ebay-achat (1 exemplaire, ${st.soldQty} vendus) : "${row.card_name}" ${price.toFixed(2)} €`); invalidatePricesCache(row.card_number || ''); }
 }
 // Résultat d'une lecture individuelle d'un achat immédiat. Renvoie le type de résultat (statistiques).
@@ -5403,7 +5410,7 @@ async function applyFixedPriceState(row, st) {
   }
   if (st.outOfStock && st.soldQty > 0) {
     const at = st.endDate && st.endDate <= now && st.endDate > (row.first_seen || 0) ? st.endDate : now;
-    await recordListingSale(row, st.price, at, 'ebay-achat', st.aspects, st.condition);
+    await recordListingSale(row, st.price, at, 'ebay-achat', st.aspects, st.condition, !!st.bestOffer);
     return 'sold';
   }
   if (st.outOfStock) { await dbRun("UPDATE tracked_listings SET status = 'unsold' WHERE id = ?", [row.id]); return 'unsold'; }
@@ -6116,7 +6123,9 @@ async function searchEbayPlaywright({ cardName, cardNumber='', country='FR', max
           const condFull = condEl ? condEl.textContent.trim() : '';
           const cond = condFull.split('|')[0].trim();
 
-          return { title, priceText, link, img, date, cond, condFull };
+          // 8 déc. 2026 : « Meilleure offre acceptée » / « Offre acceptée » : prix affiché barré, prix payé caché
+          const offerAccepted = /offre\s+(directe\s+)?accept|best\s+offer\s+accepted/i.test(el.textContent || '');
+          return { title, priceText, link, img, date, cond, condFull, offerAccepted };
         })
       };
     });
@@ -6150,7 +6159,7 @@ async function searchEbayPlaywright({ cardName, cardNumber='', country='FR', max
       const price = parseFloat(priceNorm);
       if (isNaN(price) || price <= 0) continue;
 
-      rawResults.push({ title: item.title, price, date: item.date, link: item.link, img: item.img, condition: item.cond, condFull: item.condFull || '' });
+      rawResults.push({ title: item.title, price, date: item.date, link: item.link, img: item.img, condition: item.cond, condFull: item.condFull || '', offerAccepted: !!item.offerAccepted });
     }
 
     console.log(`🎭 Playwright HTML : ${rawResults.length} annonces brutes`);

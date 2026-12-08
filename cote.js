@@ -268,8 +268,11 @@ function estimateFor(sales, now, upTo = Infinity) {
       const { kept: p, removed } = trimKeepManual(all);
       // Date de la vente la plus récente de la période (affichée : « dernière vente il y a N j »)
       const lastAt = all.reduce((m, s) => Math.max(m, s.at), 0) || null;
+      // 8 déc. 2026 : ventes d'annonces qui acceptaient les offres (prix réel peut-être plus bas,
+      // eBay ne le publie pas) et cote « peu fiable » sous MIN_SALES ventes, affichée partout
+      const offers = all.filter(s => s.offer).length;
       return p.length ? { days, count: p.length, removed, median: round2(median(p)), min: round2(Math.min(...p)), max: round2(Math.max(...p)),
-        confidence: confidenceOf(p, days), lastAt } : null;
+        confidence: confidenceOf(p, days), lastAt, offers, reliable: p.length >= MIN_SALES } : null;
     }
   }
   return null;
@@ -305,12 +308,19 @@ function statsFor(sales, now) {
 // 22 nov. 2026 : une annonce à plusieurs exemplaires (ventes « …#v3 », « …#v4 »…) compte pour
 // au plus MAX_SALES_PER_LISTING ventes (les plus récentes) : un vendeur en gros ne fait plus la cote à lui seul.
 const MAX_SALES_PER_LISTING = 2;
+// sold_items.offer (8 déc. 2026) : 1 = l'annonce acceptait les offres (eBay « Meilleure offre ») :
+// le prix payé a pu être plus bas, sans moyen de le savoir (eBay ne publie pas le montant accepté) ;
+// 2 = « offre acceptée » affichée par eBay : prix affiché faux, vente écartée de la cote.
+const OFFER_POSSIBLE = 1, OFFER_ACCEPTED = 2;
 function salesBySegment(soldRows, cardName, cardNumber, opts = {}) {
   const bySegment = {};
   const items = [];
   for (const r of soldRows) {
     if (!r.price || r.price <= 0 || !sameCard(r.card_name, r.card_number, cardName, cardNumber)) continue;
     if (!r.manual && !isUsableSale(r.title)) continue; // inclusion manuelle : gardée même si le titre ressemble à un lot
+    // 8 déc. 2026 : « offre acceptée » lue sur eBay = le prix affiché n'est PAS le prix payé (plus bas,
+    // montant caché par eBay) : vente sortie de la cote, sauf inclusion manuelle
+    if (!r.manual && Number(r.offer) === OFFER_ACCEPTED) continue;
     const at = parseSoldDate(r.sold_date, r.created_at);
     if (at == null) continue;
     items.push({ r, at });
@@ -325,7 +335,8 @@ function salesBySegment(soldRows, cardName, cardNumber, opts = {}) {
       if (n > MAX_SALES_PER_LISTING) continue;
     }
     const seg = segmentOf(detectGrade(r.title), r.condition || conditionFromText(r.title), variantOfRow(r, opts));
-    (bySegment[seg] = bySegment[seg] || []).push({ price: sellerPrice(r.price, r.source || ''), at, source: r.source || '', manual: !!r.manual });
+    (bySegment[seg] = bySegment[seg] || []).push({ price: sellerPrice(r.price, r.source || ''), at, source: r.source || '', manual: !!r.manual,
+      offer: Number(r.offer) === OFFER_POSSIBLE });
   }
   return bySegment;
 }
@@ -391,4 +402,4 @@ function verdictFor(cote, price, title, condition = '', opts = {}) {
   return { ...base, ratio: pct, verdict: 'fair', label: 'Prix juste', emoji: '🟡' };
 }
 
-module.exports = { computeCote, coteHistory, verdictFor, detectGrade, variantOf, variantFromAspects, listingVariant, isNonHoloText, NON_HOLO, estimateBefore, VARIANTS, sellerPrice, isUsableSale, ebayBuyerFee, parseSoldDate, sameCard, sameCardMatcher, splitNumber, normName, conditionFromText, conditionGroup, DAMAGED_SEGMENT, COTE_DAYS, MIN_SALES };
+module.exports = { computeCote, coteHistory, verdictFor, detectGrade, variantOf, variantFromAspects, listingVariant, isNonHoloText, NON_HOLO, estimateBefore, VARIANTS, sellerPrice, isUsableSale, ebayBuyerFee, parseSoldDate, OFFER_POSSIBLE, OFFER_ACCEPTED, sameCard, sameCardMatcher, splitNumber, normName, conditionFromText, conditionGroup, DAMAGED_SEGMENT, COTE_DAYS, MIN_SALES };

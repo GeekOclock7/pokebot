@@ -150,7 +150,7 @@ function renderAccueil(el, d) {
         const est = c.estimate?.median ?? c.median;
         const ind = est == null && t.indicative ? t.indicative.value : null;
         const variant = t.variant && t.variant !== 'Normale' ? ` · ${escHtml(t.variant)}` : '';
-        return `<div class="acc-tr"><span class="acc-row-name">${escHtml(t.cardName)} <span class="acc-num">${escHtml(t.cardNumber || '')}${variant}</span></span><span class="acc-row-val"${ind != null ? ' title="Indicatif : pas encore de vente, d\'après les annonces en ligne"' : ''}>${est != null ? fmtEur(est) : ind != null ? '≈ ' + fmtEur(ind) : '—'}</span><span>${_accTrend(c.trend7)}</span><span>${_accTrend(c.trend30)}</span></div>`;
+        return `<div class="acc-tr"><span class="acc-row-name">${escHtml(t.cardName)} <span class="acc-num">${escHtml(t.cardNumber || '')}${variant}</span></span><span class="acc-row-val"${ind != null ? ' title="Indicatif : pas encore de vente, d\'après les annonces en ligne"' : ''}>${est != null ? fmtEur(est) : ind != null ? '≈ ' + fmtEur(ind) : '—'}${est != null && c.estimate && lowSalesHtml(c.estimate) ? ` <small>${lowSalesHtml(c.estimate)}</small>` : ''}</span><span>${_accTrend(c.trend7)}</span><span>${_accTrend(c.trend30)}</span></div>`;
       }).join('')}</div>` : '<div class="acc-empty">Aucune carte suivie.</div>'}
     </section>`;
 

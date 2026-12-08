@@ -488,6 +488,7 @@ function renderEstimateHero(cote, variant = '') {
   return `<section class="an-est">
     <div class="an-est-label">Estimation${label} · ventes réelles ${r.days} j</div>
     <div class="an-est-val">${fmtEur(r.median)}</div>
+    ${lowSalesHtml(r) ? `<div class="an-est-conf">${lowSalesHtml(r, true)}</div>` : ''}
     <div class="an-est-conf">${confidenceText(r)}</div>
     <div class="an-tiles">
       ${tile('Ventes', r.count)}
@@ -496,6 +497,7 @@ function renderEstimateHero(cote, variant = '') {
       ${r.lastAt ? tile('Dernière vente', lastSaleText(r.lastAt)) : ''}
       ${r.removed ? tile('Écartés', `${r.removed} prix aberrant${r.removed > 1 ? 's' : ''}`) : ''}
     </div>
+    ${r.offers ? `<div class="an-note" title="eBay ne publie pas le montant d'une offre acceptée : seul le prix affiché est connu">${offersText(r)}</div>` : ''}
     <div class="an-note" title="Prix fixés par les vendeurs, frais de protection acheteur eBay retirés pour comparer avec Vinted">Prix vendeur, hors frais${cote.lang === 'toutes' ? ' · toutes langues (carte jamais sortie en français)' : ' · cartes FR'}</div>
   </section>`;
 }
