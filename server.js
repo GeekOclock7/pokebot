@@ -1911,6 +1911,13 @@ try { config = require('./config.json'); } catch {}
 
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN || config.discordToken;
 const GUILD_ID = process.env.DISCORD_GUILD_ID || config.guildId;
+// Réglages propres à cette installation : dans .env (pas sur GitHub). Sans eux, le bot
+// tourne mais sans commandes du serveur Discord ni lien public posté (8 déc. 2026).
+if (DISCORD_TOKEN) {
+  for (const k of ['DISCORD_GUILD_ID', 'PUBLIC_LINK_CHANNEL_ID']) {
+    if (!process.env[k] && !(k === 'DISCORD_GUILD_ID' && config.guildId)) console.warn(`⚠️ ${k} absent de .env : voir .env.example`);
+  }
+}
 const EBAY_CLIENT_ID = process.env.EBAY_CLIENT_ID;
 const EBAY_CLIENT_SECRET = process.env.EBAY_CLIENT_SECRET;
 const POKEMONTCG_API_KEY = process.env.POKEMONTCG_API_KEY;
