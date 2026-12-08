@@ -309,7 +309,7 @@ function lowSalesHtml(est, long = false) {
 // Ventes d'annonces eBay qui acceptaient les offres : le prix payé a pu être plus bas (eBay ne le publie pas)
 function offersText(est) {
   const n = est?.offers || 0;
-  return n ? `${n} vente${n > 1 ? 's' : ''} avec offre possible (prix payé peut-être plus bas)` : '';
+  return n ? `${n} vente${n > 1 ? 's' : ''} avec offre possible ou acceptée (prix affiché gardé, prix payé peut-être plus bas)` : '';
 }
 
 // Ancienneté de la dernière vente prise dans la cote (8 déc. 2026) : « aujourd'hui », « hier », « il y a 5 j »

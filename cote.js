@@ -310,7 +310,8 @@ function statsFor(sales, now) {
 const MAX_SALES_PER_LISTING = 2;
 // sold_items.offer (8 déc. 2026) : 1 = l'annonce acceptait les offres (eBay « Meilleure offre ») :
 // le prix payé a pu être plus bas, sans moyen de le savoir (eBay ne publie pas le montant accepté) ;
-// 2 = « offre acceptée » affichée par eBay : prix affiché faux, vente écartée de la cote.
+// 2 = « offre acceptée » affichée par eBay. Dans les deux cas la vente GARDE le prix affiché dans la cote
+// (choix du user, 8 déc. 2026) : elle est seulement comptée et signalée.
 const OFFER_POSSIBLE = 1, OFFER_ACCEPTED = 2;
 function salesBySegment(soldRows, cardName, cardNumber, opts = {}) {
   const bySegment = {};
@@ -318,9 +319,6 @@ function salesBySegment(soldRows, cardName, cardNumber, opts = {}) {
   for (const r of soldRows) {
     if (!r.price || r.price <= 0 || !sameCard(r.card_name, r.card_number, cardName, cardNumber)) continue;
     if (!r.manual && !isUsableSale(r.title)) continue; // inclusion manuelle : gardée même si le titre ressemble à un lot
-    // 8 déc. 2026 : « offre acceptée » lue sur eBay = le prix affiché n'est PAS le prix payé (plus bas,
-    // montant caché par eBay) : vente sortie de la cote, sauf inclusion manuelle
-    if (!r.manual && Number(r.offer) === OFFER_ACCEPTED) continue;
     const at = parseSoldDate(r.sold_date, r.created_at);
     if (at == null) continue;
     items.push({ r, at });
@@ -336,7 +334,7 @@ function salesBySegment(soldRows, cardName, cardNumber, opts = {}) {
     }
     const seg = segmentOf(detectGrade(r.title), r.condition || conditionFromText(r.title), variantOfRow(r, opts));
     (bySegment[seg] = bySegment[seg] || []).push({ price: sellerPrice(r.price, r.source || ''), at, source: r.source || '', manual: !!r.manual,
-      offer: Number(r.offer) === OFFER_POSSIBLE });
+      offer: Number(r.offer) === OFFER_POSSIBLE || Number(r.offer) === OFFER_ACCEPTED });
   }
   return bySegment;
 }
