@@ -311,15 +311,42 @@ app.get('/robots.txt', (req, res) => res.type('text/plain').send('User-agent: *\
 // ─── FICHIERS DU SITE : COMPRESSION + CACHE NAVIGATEUR (1er nov. 2026) ─────────
 // Le Pi 3 et l'adresse Tailscale sont lents : les fichiers de public/ sont envoyés
 // compressés en gzip (≈ 4 fois moins lourds), version compressée gardée en mémoire et
-// refaite si le fichier change. Un fichier demandé avec ?v=N (scripts d'index.html) est
-// gardé un an par le navigateur : on change N à chaque modification. Le reste (index.html,
+// refaite si le fichier change. Un fichier demandé avec ?v=… (scripts d'index.html) est
+// gardé un an par le navigateur et par Cloudflare. Le reste (index.html,
 // pokemon-fr-en.json) est revérifié à chaque visite (réponse 304 si inchangé).
+// Versions automatiques (9 déc. 2026) : les numéros ?v= écrits dans index.html sont
+// remplacés à l'envoi par une empreinte du contenu du fichier. Un fichier modifié a donc
+// toujours une nouvelle adresse, plus besoin de changer les numéros à la main (un oubli
+// avait fait servir un ancien common.js par Cloudflare).
 // Placé avant la session : aucun fichier de public/ n'en a besoin, et un visiteur connecté
 // ne déclenche plus une lecture de sessions.db par script chargé.
 const zlib = require('zlib');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const GZIP_EXT = new Set(['.html', '.js', '.css', '.json', '.svg']);
 const _gzipCache = new Map(); // chemin → { mtimeMs, size, gz: Promise<Buffer> }
+const _hashCache = new Map(); // chemin → { mtimeMs, size, hash }
+function fileVersion(file) {
+  try {
+    const st = fs.statSync(file);
+    let hit = _hashCache.get(file);
+    if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size) {
+      const hash = require('crypto').createHash('sha1').update(fs.readFileSync(file)).digest('hex').slice(0, 10);
+      hit = { mtimeMs: st.mtimeMs, size: st.size, hash };
+      _hashCache.set(file, hit);
+    }
+    return hit.hash;
+  } catch { return null; }
+}
+// index.html avec chaque src="x?v=…" / href="x?v=…" local remplacé par l'empreinte de x
+function versionedIndexHtml(file) {
+  const dir = path.dirname(file);
+  return fs.readFileSync(file, 'utf8').replace(/\b(src|href)="([^":?#]+)\?v=[^"]*"/g, (m, attr, url) => {
+    const target = path.join(dir, path.normalize(url));
+    if (!target.startsWith(PUBLIC_DIR + path.sep)) return m;
+    const v = fileVersion(target);
+    return v ? `${attr}="${url}?v=${v}"` : m;
+  });
+}
 app.use((req, res, next) => {
   if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/')) return next();
   let rel;
@@ -327,6 +354,17 @@ app.use((req, res, next) => {
   if (rel.endsWith('/')) rel += 'index.html';
   const file = path.join(PUBLIC_DIR, path.normalize(rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return next();
+  if (file === path.join(PUBLIC_DIR, 'index.html')) {
+    let html;
+    try { html = Buffer.from(versionedIndexHtml(file)); } catch { return next(); }
+    const etag = `W/"${require('crypto').createHash('sha1').update(html).digest('hex').slice(0, 16)}"`;
+    res.set({ 'Cache-Control': 'no-cache', 'ETag': etag, 'Vary': 'Accept-Encoding' });
+    res.type('html');
+    if (req.headers['if-none-match'] === etag) return res.status(304).end();
+    if (!/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return res.send(html);
+    res.set('Content-Encoding', 'gzip');
+    return res.send(zlib.gzipSync(html, { level: 9 }));
+  }
   fs.stat(file, async (err, st) => {
     if (err || !st.isFile()) return next();
     res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
