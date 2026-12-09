@@ -89,7 +89,7 @@ verifier() {
     sudo journalctl -u pokebot-verif --since "$1" --no-pager -o cat | grep -E '✅|⚠️' || true
   else
     sudo journalctl -u pokebot-verif --since "$1" --no-pager -o cat | grep -vE '^🔎' || true
-    echo "❌ Problème détecté (message envoyé sur Discord). Retour arrière possible : voir la ligne « Retour arrière » plus haut."
+    echo "❌ Problème détecté (détails ci-dessus ; la ligne « Alerte envoyée sur Discord » dit si le message est parti). Retour arrière possible : voir la ligne « Retour arrière » plus haut."
   fi
 }
 
