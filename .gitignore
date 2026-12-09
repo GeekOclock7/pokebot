@@ -37,3 +37,7 @@ cleanup.js
 # Fichiers d état écrits par le Pi
 sauvegarde-etat.json
 .derniere-sauvegarde-pc
+
+# Données et témoins écrits par le Pi (9 déc. 2026)
+holo-only-cards.json
+.nom-exact-20261209

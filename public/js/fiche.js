@@ -42,9 +42,10 @@ async function openCardSheet(c) {
       <div>
         <div class="ct-modal-name">${escHtml(c.name)}</div>
         <div class="ct-sub">${escHtml(c.number)} · ${escHtml(c.setName || '')}</div>
-        <div class="ct-modal-price">${shown ? (shown.kind === 'indicatif' ? '≈ ' : '') + ctEur(shown.value) : 'Pas de vente enregistrée'}</div>
-        ${shown && shown.kind !== 'indicatif' && lowSalesHtml(c.price) ? `<div class="ct-sub">${lowSalesHtml(c.price, true)}</div>` : ''}
-        ${shown && shown.kind !== 'indicatif' && c.price?.offers ? `<div class="ct-sub">${offersText(c.price)}</div>` : ''}
+        <div class="ct-modal-price">${shown ? (shown.kind !== 'ventes' ? '≈ ' : '') + ctEur(shown.value) : 'Pas de vente enregistrée'}</div>
+        ${shown?.kind === 'doute' ? `<div class="ct-sub"><span class="ct-warn">Cote à vérifier</span> : ${c.price.count} vente${c.price.count > 1 ? 's' : ''} à ${ctEur(c.price.median)}, alors que les ${c.indicative.asks} annonces en ligne tournent autour de ${ctEur(c.indicative.askMedian)}. C'est souvent une vente d'une autre carte ou d'une autre version : regarde « Ventes retenues » plus bas et retire-la si besoin. En attendant, le prix affiché vient des annonces.</div>` : ''}
+        ${shown?.kind === 'ventes' && lowSalesHtml(c.price) ? `<div class="ct-sub">${lowSalesHtml(c.price, true)}</div>` : ''}
+        ${shown?.kind === 'ventes' && c.price?.offers ? `<div class="ct-sub">${offersText(c.price)}</div>` : ''}
         ${shown?.kind === 'indicatif' ? `<div class="ct-sub">Estimation indicative : aucune vente enregistrée, d'après les annonces en ligne</div>` : ''}
         ${c.price?.trend7 != null || c.price?.trend30 != null ? `<div class="ct-sub">Tendance : ${c.price.trend7 != null ? ctPct(c.price.trend7) + ' sur 7 j' : ''}${c.price.trend7 != null && c.price.trend30 != null ? ' · ' : ''}${c.price.trend30 != null ? ctPct(c.price.trend30) + ' sur 30 j' : ''}</div>` : ''}
         <button class="btn-primary" style="margin-top:12px" onclick="sheetAnalyse(_sheetCard)">Lancer une analyse</button>

@@ -71,7 +71,7 @@ function renderTaskForm() {
   const editing = _editingTaskId ? _tasksData.find(t => t.id === parseInt(_editingTaskId)) : null;
   const cards = editing ? editing.cards : _taskFormCards;
   const channels = allCh.map(c =>
-    `<option value="${c.id}" data-name="${escHtml(c.name)}" ${editing?.channelId === c.id ? 'selected' : ''}>${c.category ? c.category + ' / ' : ''}#${escHtml(c.name)}</option>`
+    `<option value="${escHtml(c.id)}" data-name="${escHtml(c.name)}" ${editing?.channelId === c.id ? 'selected' : ''}>${(c.parentName || c.category) ? escHtml(c.parentName || c.category) + ' / ' : ''}#${escHtml(c.name)}</option>`
   ).join('');
 
   const cardsHtml = cards.length

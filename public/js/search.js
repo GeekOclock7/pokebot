@@ -90,7 +90,7 @@ async function detectSerieFromAPI(cardName, numStr) {
     const data = await res.json();
 
     if (!data.data || data.data.length === 0) {
-      info.textContent = '⚠ Non trouvé via API — choisir manuellement';
+      info.textContent = 'Série non trouvée : choisis-la dans les filtres si besoin';
       info.style.color = 'var(--fire2)';
       detected.textContent = '—'; detected.style.color = 'var(--t3)';
       return;
@@ -123,7 +123,7 @@ async function detectSerieFromAPI(cardName, numStr) {
       ).join('');
     }
   } catch (err) {
-    info.textContent = '⚠ API indisponible — choisir manuellement';
+    info.textContent = 'Série non trouvée : choisis-la dans les filtres si besoin';
     info.style.color = 'var(--fire2)';
   }
 }
@@ -415,7 +415,7 @@ function renderResults(data) {
               <div class="an-tile"><div class="an-k">Moyenne</div><div class="an-v" id="anAvg">${fmtEur(avg, cur)}</div></div>
               <div class="an-tile"><div class="an-k">Médiane</div><div class="an-v" id="anMedian">${fmtEur(median, cur)}</div></div>
             </div>
-            <div class="an-note"><span id="anCount">${data.ebay?.method === 'cardmarket' ? top5.length + ' cartes' : top5.length + (isActive ? ' annonces en cours' : ' annonces analysées')}</span>${data.ebay?.method === 'cardmarket' ? ' · ' + sorted.length + ' variantes' : isActive ? ' : prix demandés, pas des ventes' : ''}</div>
+            <div class="an-note"><span id="anCount">${data.ebay?.method === 'cardmarket' ? top5.length + ' cartes' : top5.length + (isActive ? ' annonces en cours' : ' annonces analysées')}</span>${data.ebay?.method === 'cardmarket' ? ' · ' + sorted.length + ' variantes' : isActive ? ' : prix demandés, pas des ventes' : ''}${data.hiddenOther ? ` · ${data.hiddenOther} autre${data.hiddenOther > 1 ? 's' : ''} écartée${data.hiddenOther > 1 ? 's' : ''} (autre version, Jumbo, lot)` : ''}</div>
           </section>` : ''}
           ${data.cote ? renderCardmarketHero(data.cardmarket) : ''}
         </div>
@@ -527,7 +527,7 @@ async function loadVintedDeals(name, number, median, variant = '') {
   const el = document.getElementById('vintedDeals');
   if (!el || !name) return;
   const key = `${name}|${number}|${variant}`;
-  el.innerHTML = '<div class="no-res" style="margin-bottom:14px">Recherche des annonces Vinted sous la médiane…</div>';
+  el.innerHTML = '<div class="no-res" style="margin-bottom:14px">Recherche des annonces Vinted sous la cote…</div>';
   try {
     const d = _vintedDealsMemo[key] || await fetch(`/api/vinted-deals?name=${encodeURIComponent(name)}&number=${encodeURIComponent(number)}&median=${median || ''}&variant=${encodeURIComponent(variant)}`, { credentials: 'include' }).then(r => r.json());
     if (d.success) _vintedDealsMemo[key] = d;
@@ -549,8 +549,8 @@ function renderVintedDeals(d) {
   if (!d.success) return wrap(`<div class="no-res">Vinted : ${escHtml(d.error || 'erreur')}</div>`);
   const suspicious = a => a.price < d.ref * VINTED_SUSPICIOUS_RATIO;
   const nSuspicious = d.deals.filter(suspicious).length;
-  const head = `<div class="listings-head"><div class="listings-title">Vinted · sous la médiane</div><span class="badge ${d.deals.length ? 'ok' : 'muted'}">${d.deals.length} annonce${d.deals.length > 1 ? 's' : ''}</span></div>
-    <div style="padding:6px 14px 10px;font-size:11px;color:var(--t3)">Médiane ${fmtEur(d.ref)} (${escHtml(d.refSource)}) · ${d.scanned} annonce${d.scanned > 1 ? 's' : ''} de cette carte en ligne${nSuspicious ? ` · ${nSuspicious} à prix suspect` : ''} · vérifié à ${new Date(d.checkedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>`;
+  const head = `<div class="listings-head"><div class="listings-title">Vinted · sous ${d.reliable === false ? 'le prix repère' : 'la cote'}</div><span class="badge ${d.deals.length ? 'ok' : 'muted'}">${d.deals.length} annonce${d.deals.length > 1 ? 's' : ''}</span></div>
+    <div style="padding:6px 14px 10px;font-size:11px;color:var(--t3)">${d.reliable === false ? 'Repère' : 'Cote'} ${fmtEur(d.ref)} (${escHtml(d.refSource)}) · ${d.scanned} annonce${d.scanned > 1 ? 's' : ''} de cette carte en ligne${nSuspicious ? ` · ${nSuspicious} à prix suspect` : ''} · vérifié à ${new Date(d.checkedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>`;
   if (!d.deals.length) return wrap(head);
   return wrap(head + d.deals.map(a => `
     <div style="display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--bd)${suspicious(a) ? ';opacity:.55' : ''}">
@@ -558,7 +558,9 @@ function renderVintedDeals(d) {
       <div style="flex:1;min-width:0;font-size:12px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(a.name || a.title)}</div>
       ${suspicious(a)
         ? '<span title="Moins de 25 % de la médiane : souvent un prix leurre (1 €, à discuter) ou une autre carte" style="font-size:11px;padding:2px 6px;border:1px solid var(--t3);color:var(--t3);border-radius:3px;white-space:nowrap">⚠ Prix suspect</span>'
-        : renderVerdictBadge(a.verdict)}
+        : a.verdict?.verdict === 'insufficient' && a.vsRef != null
+          ? `<span title="Moins de 5 ventes : écart au prix repère, à prendre avec prudence" style="font-size:11px;padding:2px 6px;border:1px solid var(--t3);color:var(--t3);border-radius:3px;white-space:nowrap">⚪ Peu de ventes · ${a.vsRef > 0 ? '+' : a.vsRef < 0 ? '−' : ''}${Math.abs(a.vsRef)} %</span>`
+          : renderVerdictBadge(a.verdict)}
       <span style="font-weight:700;color:var(--t1)">${fmtEur(a.price)}</span>
       <a href="${escHtml(a.url)}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none">Voir ↗</a>
     </div>`).join(''));

@@ -159,6 +159,11 @@ function padDiffers(n1, n2) {
   if (!/^\d+$/.test(x) || !/^\d+$/.test(y) || x === y) return false;
   return (x.length > 1 && x[0] === '0') !== (y.length > 1 && y[0] === '0');
 }
+const NAME_PREFIX_WORDS = new Set(['m', 'mega']);
+function firstNameWord(name) {
+  const words = normName(name).split(' ').filter(Boolean);
+  return words.find(w => !NAME_PREFIX_WORDS.has(w)) || words[0] || '';
+}
 function sameCard(rowName, rowNumber, cardName, cardNumber) {
   const a = splitNumber(rowNumber), b = splitNumber(cardNumber);
   if (b.num) {
@@ -168,8 +173,10 @@ function sameCard(rowName, rowNumber, cardName, cardNumber) {
     // avec des noms différents = deux séries différentes de même total (Dracaufeu 6/165 Expédition
     // ≠ Dracaufeu ex 006/165 de 151). Le même nom (« Dracaufeu ex 6/165 » tapé à la main) reste groupé.
     if (padDiffers(rowNumber, cardNumber) && normName(rowName) !== normName(cardName)) return false;
-    // Même numéro : il suffit que le 1er mot du nom concorde (ex: "latias")
-    return normName(rowName).split(' ')[0] === normName(cardName).split(' ')[0];
+    // Même numéro : il suffit que le 1er mot du nom concorde (ex: "latias"). 9 déc. 2026 : sans
+    // les préfixes « M » / « Méga », sinon M Rayquaza EX 105/108 et M Roucarnage EX 105/108 (deux
+    // séries de 108 cartes) partageaient leurs ventes.
+    return firstNameWord(rowName) === firstNameWord(cardName);
   }
   return normName(rowName) === normName(cardName);
 }
@@ -400,4 +407,4 @@ function verdictFor(cote, price, title, condition = '', opts = {}) {
   return { ...base, ratio: pct, verdict: 'fair', label: 'Prix juste', emoji: '🟡' };
 }
 
-module.exports = { computeCote, coteHistory, verdictFor, detectGrade, variantOf, variantFromAspects, listingVariant, isNonHoloText, NON_HOLO, estimateBefore, VARIANTS, sellerPrice, isUsableSale, ebayBuyerFee, parseSoldDate, OFFER_POSSIBLE, OFFER_ACCEPTED, sameCard, sameCardMatcher, splitNumber, normName, conditionFromText, conditionGroup, DAMAGED_SEGMENT, COTE_DAYS, MIN_SALES };
+module.exports = { computeCote, coteHistory, verdictFor, detectGrade, variantOf, variantFromAspects, listingVariant, isNonHoloText, NON_HOLO, estimateBefore, VARIANTS, sellerPrice, isUsableSale, ebayBuyerFee, parseSoldDate, OFFER_POSSIBLE, OFFER_ACCEPTED, sameCard, sameCardMatcher, firstNameWord, splitNumber, normName, conditionFromText, conditionGroup, DAMAGED_SEGMENT, COTE_DAYS, MIN_SALES };

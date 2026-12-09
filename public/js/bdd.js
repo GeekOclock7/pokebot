@@ -83,10 +83,10 @@ function renderBDD() {
       </td>
       <td style="padding:8px 10px;text-align:right;white-space:nowrap">
         <div style="font-family:var(--fm);font-size:14px;color:var(--t1);font-weight:600">${fmtEur(row.median, row.currency)}</div>
-        <div style="font-size:11px;color:var(--t3)">moy. ${fmtEur(row.avg_price, row.currency)}</div>
+        <div style="font-size:11px;color:var(--t3)">${row.source === 'cote' ? 'cote sur ventes' : row.source === 'annonces' ? 'prix demandés' : 'moy. ' + fmtEur(row.avg_price, row.currency)}</div>
       </td>
       <td style="padding:8px 10px;text-align:center">
-        <span style="font-size:12px;color:var(--t3);background:var(--bg2);border:1px solid var(--bd);border-radius:10px;padding:2px 7px">${row.count || 0} ventes</span>
+        <span style="font-size:12px;color:var(--t3);background:var(--bg2);border:1px solid var(--bd);border-radius:10px;padding:2px 7px">${row.count || 0} ${row.source === 'annonces' ? 'annonce' + ((row.count || 0) > 1 ? 's' : '') : row.source === 'cote' || row.source === 'ventes' ? 'vente' + ((row.count || 0) > 1 ? 's' : '') : 'résultats'}</span>
       </td>
       <td style="padding:8px 10px;white-space:nowrap">
         <div style="font-size:13px;color:var(--t2)">${bddRelDate(row.created_at)}${row.created_at ? ` <span style="color:var(--t3)">· ${row.created_at.substring(0, 10).split('-').reverse().join('/')}</span>` : ''}</div>

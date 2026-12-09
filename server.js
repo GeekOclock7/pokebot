@@ -588,7 +588,7 @@ const dbGet = (sql, p=[]) => new Promise((res,rej) => db.get(sql, p, (e,r) => e 
 
 // ─── COTE (min/médiane/max 90 j, tendance, gradées, verdict) ──────────────────
 // Calculée à partir des seules ventes eBay stockées dans sold_items (voir cote.js).
-const { computeCote, coteHistory, verdictFor, detectGrade, variantOf, variantFromAspects, listingVariant, NON_HOLO, estimateBefore, VARIANTS, parseSoldDate, sameCard, sameCardMatcher, splitNumber, normName, conditionFromText } = require('./cote');
+const { computeCote, coteHistory, verdictFor, detectGrade, variantOf, variantFromAspects, listingVariant, NON_HOLO, estimateBefore, VARIANTS, parseSoldDate, sameCard, sameCardMatcher, firstNameWord, splitNumber, normName, conditionFromText } = require('./cote');
 const { imageSimilarity } = require('./image-match');
 const { getCardmarketPrice, getCardImageUrl, existsInFrench, getCardVariants } = require('./cardmarket');
 const loadSoldRowsForCote = () => dbAll(
@@ -1372,7 +1372,7 @@ const ASK_MIN_LISTINGS = 3;
 const ASK_BANDS = [1, 2, 5, 10, 20, 50, 100];   // bornes des tranches (€, prix médian des annonces)
 const ASK_DEFAULT_RATIO = 0.7;
 let _askStats = { at: 0, map: new Map(), ratio: ASK_DEFAULT_RATIO, bands: null, calibrated: 0 };
-const askKey = (name, number) => `${normName(name).split(' ')[0]}|${String(number || '').toLowerCase().split('/').map(x => x.trim().replace(/^0+(?=\d)/, '')).join('/')}`;
+const askKey = (name, number) => `${firstNameWord(name)}|${String(number || '').toLowerCase().split('/').map(x => x.trim().replace(/^0+(?=\d)/, '')).join('/')}`;
 const askBand = x => { const i = ASK_BANDS.findIndex(b => x < b); return i < 0 ? ASK_BANDS.length : i; };
 const ASK_STATS_FILE = path.join(__dirname, 'ask-stats.json');
 try { const j = JSON.parse(fs.readFileSync(ASK_STATS_FILE, 'utf8')); _askStats = { ..._askStats, ratio: j.ratio || ASK_DEFAULT_RATIO, bands: j.bands || null, calibrated: j.calibrated || 0 }; } catch {}
@@ -1465,7 +1465,48 @@ setTimeout(() => {
   if (due()) refreshNonHoloCatalog().catch(e => console.error('cartes holo + non holo:', e.message));
   setInterval(() => { if (due()) refreshNonHoloCatalog().catch(e => console.error('cartes holo + non holo:', e.message)); }, 24 * 3600000);
 }, 12 * 60000);
-const isNonHoloCatalogCard = (setId, number) => _nonHoloCatalog.keys.has(`${setId}|${number}`.toLowerCase());
+// Cartes imprimées SEULEMENT en holo (9 déc. 2026) : une vente « non holo » de ces cartes est une
+// erreur d'impression (Sulfura 146/165 de 151 « NON HOLO » vendue 39,98 € alors que la carte vaut
+// ~2 €), comptée à part comme pour les cartes holo + non holo. Liste TCGdex en UNE requête (champs
+// id + localId), relue chaque semaine, gardée dans holo-only-cards.json. Clés « set_id|numéro ».
+const HOLO_ONLY_FILE = path.join(__dirname, 'holo-only-cards.json');
+const holoOnlyKey = (setId, num) => `${String(setId || '').toLowerCase()}|${String(num || '').split('/')[0].trim()
+  .replace(/^(svp|mep)(?=\d)/i, '').replace(/^0+(?=\d)/, '').toLowerCase()}`;
+let _holoOnly = { at: 0, keys: new Set() };
+try { const j = JSON.parse(fs.readFileSync(HOLO_ONLY_FILE, 'utf8')); _holoOnly = { at: j.at || 0, keys: new Set(j.keys || []) }; } catch {}
+async function refreshHoloOnlyCatalog() {
+  const list = (await axios.get('https://api.tcgdex.net/v2/fr/cards', { params: { 'variants.holo': true, 'variants.normal': false }, timeout: 60000 })).data;
+  if (!Array.isArray(list) || list.length < 1000) return; // réponse incomplète : liste gardée
+  const keys = [];
+  for (const b of list) {
+    const raw = String(b.localId || '');
+    if (!raw || !String(b.id || '').endsWith('-' + raw)) continue;
+    let lid = raw; try { lid = decodeURIComponent(raw); } catch {}
+    keys.push(holoOnlyKey(b.id.slice(0, b.id.length - raw.length - 1), lid));
+  }
+  _holoOnly = { at: Date.now(), keys: new Set(keys) };
+  fs.writeFile(HOLO_ONLY_FILE, JSON.stringify({ at: _holoOnly.at, keys }), () => {});
+  _pricesSetCache.clear();
+  console.log(`🃏 Cartes seulement en holo : ${keys.length}`);
+}
+setTimeout(() => {
+  const due = () => Date.now() - _holoOnly.at > 7 * 86400000;
+  const run = () => { if (due()) refreshHoloOnlyCatalog().catch(e => console.error('cartes seulement en holo:', e.message)); };
+  run(); setInterval(run, 24 * 3600000);
+}, 13 * 60000);
+const isNonHoloCatalogCard = (setId, number) => _nonHoloCatalog.keys.has(`${setId}|${number}`.toLowerCase())
+  || _holoOnly.keys.has(holoOnlyKey(setId, number));
+// Garde-fou (9 déc. 2026) : cote sur 1 ou 2 ventes plus de 3 fois au-dessus ou en dessous du prix
+// des annonces eBay en ligne (au moins 5) : presque toujours une vente d'une autre carte, version
+// ou d'un lot. La cote n'est pas changée, mais elle est signalée « à vérifier » et l'ordre de
+// grandeur des annonces la remplace pour les tris, le calculateur de lot et les totaux.
+const DOUBT_MAX_SALES = 2, DOUBT_RATIO = 3;
+function coteDoubt(price, ind) {
+  if (!price || !(price.median > 0) || price.count > DOUBT_MAX_SALES) return null;
+  if (!ind || ind.asks < 5 || !(ind.askMedian > 0)) return null;
+  const r = price.median / ind.askMedian;
+  return r > DOUBT_RATIO || r < 1 / DOUBT_RATIO ? { ratio: Math.round(r * 100) / 100, askMedian: ind.askMedian, asks: ind.asks } : null;
+}
 async function pricesForCards(cards) {
   const data = await pricesSoldRows();
   const out = [];
@@ -1486,7 +1527,8 @@ async function pricesForCards(cards) {
     }
     const price = pricesSeg(cote.raw);
     const indicative = indicativeFor(c.card_name, num);
-    out.push({ name: c.card_name, number: num, setId: c.set_id, setName: c.set_name, price, variants, graded, indicative, ...(holoSplit ? { holoSplit } : {}) });
+    const doubt = coteDoubt(price, indicative);
+    out.push({ name: c.card_name, number: num, setId: c.set_id, setName: c.set_name, price, variants, graded, indicative, ...(holoSplit ? { holoSplit } : {}), ...(doubt ? { doubt } : {}) });
   }
   return out;
 }
@@ -1601,7 +1643,11 @@ async function cardCotesFor(cards) {
   }
   cards.forEach((c, i) => {
     const d = map.get(keys[i]);
-    if (d) out[i] = { ...JSON.parse(d), indicative: indicativeFor(c.card_name, c.card_number || '') };
+    if (d) {
+      const k = JSON.parse(d), indicative = indicativeFor(c.card_name, c.card_number || '');
+      const doubt = coteDoubt(k.price, indicative);
+      out[i] = { ...k, indicative, doubt: doubt || undefined };
+    }
     else missing.push(i);
   });
   if (missing.length) {
@@ -1628,10 +1674,14 @@ setTimeout(async () => {
   }, 30000);
 }, 5000);
 // GET /api/prices/sets → séries du catalogue (plus récentes d'abord)
+const SET_NAME_FIXES = { 'Tempète Plasma': 'Tempête Plasma', 'Dragons Éxaltés': 'Dragons Exaltés', 'Rivaux Émergeants': 'Rivaux Émergents',
+  'Duels au Sommets': 'Duels au Sommet', 'Majesté Des Dragons': 'Majesté des Dragons' };
 app.get('/api/prices/sets', requireAdmin, async (req, res) => {
   try {
     const sets = await dbAll(`SELECT set_id AS id, set_name AS name, release_date AS releaseDate, COUNT(*) AS cards
                               FROM auto_series_cards GROUP BY set_id ORDER BY release_date DESC, set_name`);
+    // Coquilles du catalogue TCGdex corrigées à l'affichage seulement (les recherches gardent le nom d'origine)
+    for (const st of sets) st.name = SET_NAME_FIXES[st.name] || st.name;
     res.json({ success: true, sets });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
@@ -1844,6 +1894,18 @@ app.get('/api/detect-serie', requireAuth, rateLimit, async (req, res) => {
   const { name, number } = req.query;
   if (typeof name !== 'string' || !name || name.length > 200 || (number !== undefined && (typeof number !== 'string' || number.length > 30))) return res.status(400).json({ error: 'name requis' });
 
+  // 9 déc. 2026 : d'abord le catalogue FRANÇAIS du Pi (TCGdex, ~20 000 cartes). Avant, seule la base
+  // anglaise pokemontcg.io était interrogée, avec le nom français : « Dracaufeu ex 125/197 » n'était
+  // jamais trouvé (« Non trouvé via API »), et l'appel finissait parfois en erreur.
+  try {
+    const cards = await findCatalogCards(`${name} ${number || ''}`.trim());
+    const words = normName(name).split(' ').filter(Boolean);
+    const exact = cards.filter(c => { const n = normName(c.card_name).split(' '); return words.every(w => n.includes(w)); });
+    const list = (exact.length ? exact : cards).slice(0, 20);
+    if (list.length) return res.json({ data: list.map(c => ({ id: `${c.set_id}-${c.card_number}`, name: c.card_name, number: c.card_number,
+      set: { id: c.set_id, name: c.set_name, releaseDate: c.release_date } })), source: 'catalogue' });
+  } catch (e) { console.error('détection de série (catalogue):', e.message); }
+
   try {
     // Normaliser le nom
     const apiName = name
@@ -1873,7 +1935,8 @@ app.get('/api/detect-serie', requireAuth, rateLimit, async (req, res) => {
 
     res.json(response.data);
   } catch (err) {
-    res.json({ data: [], error: publicError(err) });
+    console.error('détection de série (pokemontcg.io):', err.message);
+    res.json({ data: [] }); // pas trouvé : le choix manuel reste possible, sans « Erreur interne »
   }
 });
 
@@ -3671,7 +3734,25 @@ const WORD_SYNONYMS = {
   ans: ['ans', 'anniversaire', 'anniversary'],
   nostenfert: ['nostenfer'], // coquille TCGdex (« Nostenfert G ») : les vendeurs écrivent « Nostenfer »
 };
+// 9 déc. 2026 : un mot du nom doit être un MOT du titre, plus un bout de mot. Avant, « mew » était
+// trouvé dans « Mewtwo » (ventes de Mewtwo ex 151/165 rangées sous Mew ex 151/165). Toléré : le
+// suffixe de carte collé par le vendeur (« DracaufeuEX », « Mewtwo-GX » est déjà séparé).
+const GLUED_CARD_SUFFIXES = ['ex', 'gx', 'vmax', 'vstar', 'v'];
+function tokenPresent(normTitle, word) {
+  if (!word || !normTitle.includes(word)) return false;
+  if ((' ' + normTitle + ' ').includes(' ' + word + ' ')) return true;
+  if (word.includes(' ')) return false; // expression de plusieurs mots : telle quelle seulement
+  return normTitle.split(' ').some(t => t.length > word.length
+    && ((t.startsWith(word) && GLUED_CARD_SUFFIXES.includes(t.slice(word.length)))
+      || (GLUED_CARD_SUFFIXES.includes(word) && word.length >= 2 && t.endsWith(word))));
+}
 function wordOrSynonymPresent(normTitle, word) {
+  if (tokenPresent(normTitle, word)) return true;
+  const syns = WORD_SYNONYMS[word];
+  return syns ? syns.some(s => tokenPresent(normTitle, s)) : false;
+}
+// Ancienne règle (bout de mot), gardée pour repérer une seule fois les ventes rattachées à tort
+function wordOrSynonymPresentLoose(normTitle, word) {
   if (normTitle.includes(word)) return true;
   const syns = WORD_SYNONYMS[word];
   return syns ? syns.some(s => normTitle.includes(s)) : false;
@@ -3683,7 +3764,10 @@ function wordOrSynonymPresent(normTitle, word) {
 // lot, coquille).
 function titleMatchesCard(title, cardName, cardNumber) {
   const normTitle = normalizeForMatch(title);
-  const nameWords = normalizeForMatch(cardName).split(' ').filter(w => w.length >= 2);
+  const allWords = normalizeForMatch(cardName).split(' ').filter(Boolean);
+  // Nom d'une seule lettre (« N ») : la lettre seule, en mot isolé (avant : aucun mot vérifié,
+  // une « Pikachu 21/30 » passait pour « N 021/30 »)
+  const nameWords = allWords.some(w => w.length >= 2) ? allWords.filter(w => w.length >= 2) : allWords;
   if (!nameWords.every(w => wordOrSynonymPresent(normTitle, w))) return false;
   cardNumber = normalizeCardNumber(cardNumber); // TG20/30 → TG20 : le total d'une galerie ne départage rien
   if (cardNumber) {
@@ -3728,6 +3812,48 @@ function titleMatchesCard(title, cardName, cardNumber) {
   }
   return true;
 }
+
+// Nom de la carte dans le titre, règle stricte (mot entier) ou ancienne règle (bout de mot)
+function nameInTitle(title, cardName, loose = false) {
+  const normTitle = normalizeForMatch(title);
+  const all = normalizeForMatch(cardName).split(' ').filter(Boolean);
+  if (loose) return all.filter(w => w.length >= 2).every(w => wordOrSynonymPresentLoose(normTitle, w));
+  const words = all.some(w => w.length >= 2) ? all.filter(w => w.length >= 2) : all;
+  return words.every(w => wordOrSynonymPresent(normTitle, w));
+}
+// Repassage UNIQUE (9 déc. 2026) : ventes et annonces rattachées à une carte alors que le titre ne
+// contient son nom qu'en bout de mot (« Mewtwo » pour Mew, « Pikachu 21/30 » pour N). Ventes
+// retirées de la cote (Remettre possible depuis la fiche), annonces écartées. Une fois, au calme.
+const NAME_EXACT_FLAG = path.join(__dirname, '.nom-exact-20261209');
+setTimeout(async () => {
+  if (fs.existsSync(NAME_EXACT_FLAG)) return;
+  try {
+    const wrong = r => r.title && !nameInTitle(r.title, r.card_name) && !nameInTitle(r.title, translateCardName(r.card_name))
+      && (nameInTitle(r.title, r.card_name, true) || nameInTitle(r.title, translateCardName(r.card_name), true));
+    const sales = await dbBgAll(`SELECT id, card_name, title, price FROM sold_items WHERE (excluded IS NULL OR excluded = 0) AND (manual IS NULL OR manual = 0)`);
+    let nSales = 0;
+    for (let i = 0; i < sales.length; i++) {
+      if (i % 300 === 0) await yieldLoop();
+      const r = sales[i];
+      if (!wrong(r)) continue;
+      await dbRun('UPDATE sold_items SET excluded = 1 WHERE id = ?', [r.id]);
+      nSales++;
+      console.log(`🚫 Vente retirée (nom) : "${r.card_name}" ${Number(r.price).toFixed(2)} € — ${r.title}`);
+    }
+    const listings = await dbBgAll(`SELECT id, card_name, title FROM tracked_listings WHERE status IN ('active', 'sold') AND (manual IS NULL OR manual = 0)`);
+    let nList = 0;
+    for (let i = 0; i < listings.length; i++) {
+      if (i % 300 === 0) await yieldLoop();
+      const r = listings[i];
+      if (!wrong(r)) continue;
+      await dbRun("UPDATE tracked_listings SET status = 'rejected', reject_reason = ? WHERE id = ?", ['autre carte (nom)', r.id]);
+      nList++;
+    }
+    fs.writeFileSync(NAME_EXACT_FLAG, new Date().toISOString());
+    if (nSales) { _pricesSetCache.clear(); _cardCotesFullNeeded = true; }
+    console.log(`✅ Repassage des noms : ${nSales} vente(s) retirée(s) de la cote sur ${sales.length}, ${nList} annonce(s) écartée(s) sur ${listings.length}`);
+  } catch (e) { console.error('repassage des noms:', e.message); }
+}, 9 * 60000);
 
 // "🟢 Bonne affaire — 72 % de la médiane eBay 90 j (58,14 €, 8 ventes)"
 function formatVerdictLine(v) {
@@ -7749,10 +7875,20 @@ app.post('/api/search', rateLimit, checkGuestLimit, async (req, res) => {
     }
   }
 
-  // Filtre d'affichage par variante ; toutes les ventes restent enregistrées pour la cote
-  const shown = variant && Array.isArray(ebayData.results)
-    ? { ...ebayData, results: ebayData.results.filter(it => listingVariant(it.title, coteOpts) === variant) } : ebayData;
-  const result = { cardName, searchParams: { ...searchParams, variant }, variantWarning, ebay: shown, timestamp: new Date().toISOString() };
+  // Filtre d'affichage par variante ; toutes les ventes restent enregistrées pour la cote.
+  // 9 déc. 2026 : sans variante choisie, seulement la version normale (comme la cote), et jamais les
+  // Jumbo / grand format ni les lots : avant, une Analyse mélangeait Jumbo, « stamp ligue » et une
+  // annonce à 822 €, d'où une moyenne sans rapport avec la carte.
+  let shown = ebayData, hiddenOther = 0;
+  if (Array.isArray(ebayData.results)) {
+    const wanted = variant || 'Normale';
+    const keep = it => !OVERSIZE_RE.test(it.title || '') && !/\bgrand\s+format\b/i.test(it.title || '') && isUsableSale(it.title || '')
+      && (gradedOnly || listingVariant(it.title, coteOpts) === wanted);
+    const results = ebayData.results.filter(keep);
+    hiddenOther = ebayData.results.length - results.length;
+    shown = { ...ebayData, results };
+  }
+  const result = { cardName, searchParams: { ...searchParams, variant }, variantWarning, ebay: shown, hiddenOther, timestamp: new Date().toISOString() };
 
   // Les ventes d'une Analyse admin alimentent aussi l'historique de la cote
   // (INSERT OR IGNORE sur le lien : pas de doublon si la recherche sort du cache).
@@ -7769,15 +7905,31 @@ app.post('/api/search', rateLimit, checkGuestLimit, async (req, res) => {
   }
 
   // Sauvegarde automatique en BDD si demandée
-  if (req.body.autoSave && shown.results?.length > 0) {
+  // 9 déc. 2026 : on garde la cote sur ventes quand il y en a une (source « cote »), sinon les prix des
+  // annonces en cours (source « annonces »), pour que Mes analyses ne prenne plus 55 annonces pour
+  // 55 ventes. Même carte déjà enregistrée dans les dernières 24 h : la ligne est mise à jour.
+  if (req.body.autoSave && (shown.results?.length > 0 || result.cote)) {
     try {
-      const stats = computeStats(shown.results);
-      if (stats) {
-        const info = await dbRun(
-          'INSERT INTO analyses (card_name,card_number,serie,avg_price,median,min_price,max_price,count,currency,source,note) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-          [cardName, cardNumber||'', serieName||'', stats.avg, stats.median, stats.min, stats.max, stats.count, stats.currency, 'ebay', '']
-        );
-        result.savedId = info.lastID;
+      const seg = variant && variant !== 'Normale' ? result.cote?.graded?.[variant] : result.cote?.raw;
+      const est = seg?.estimate;
+      const listing = shown.results?.length ? computeStats(shown.results) : null;
+      const row = est?.count > 0 && est.median > 0
+        ? { avg: est.median, median: est.median, min: seg.min ?? est.median, max: seg.max ?? est.median, count: est.count, currency: '€', source: 'cote' }
+        : listing ? { ...listing, source: ebayData.method === 'playwright-sold' ? 'ventes' : 'annonces' } : null;
+      if (row) {
+        const prev = await dbGet(`SELECT id FROM analyses WHERE lower(card_name) = lower(?) AND card_number = ? AND created_at > datetime('now', 'localtime', '-1 day') ORDER BY id DESC LIMIT 1`,
+          [cardName, cardNumber || '']);
+        if (prev) {
+          await dbRun(`UPDATE analyses SET serie = ?, avg_price = ?, median = ?, min_price = ?, max_price = ?, count = ?, currency = ?, source = ?, created_at = datetime('now', 'localtime') WHERE id = ?`,
+            [serieName || '', row.avg, row.median, row.min, row.max, row.count, row.currency, row.source, prev.id]);
+          result.savedId = prev.id;
+        } else {
+          const info = await dbRun(
+            'INSERT INTO analyses (card_name,card_number,serie,avg_price,median,min_price,max_price,count,currency,source,note) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            [cardName, cardNumber||'', serieName||'', row.avg, row.median, row.min, row.max, row.count, row.currency, row.source, '']
+          );
+          result.savedId = info.lastID;
+        }
       }
     } catch(err) { console.error('BDD save erreur:', err.message); }
   }
@@ -8126,7 +8278,7 @@ async function goalCardsToCatalog(cards) {
 function goalCardValue(cote, variant) {
   if (!cote) return null;
   const seg = goalVariantSegment(variant);
-  const s = seg === 'Normale' ? cote.price : cote.variants?.[seg];
+  const s = seg === 'Normale' ? (cote.doubt && cote.indicative ? null : cote.price) : cote.variants?.[seg]; // cote à vérifier : indicatif
   if (s) return { value: s.median, kind: 'ventes', count: s.count, confidence: s.confidence, days: s.days };
   if (seg === 'Normale' && cote.indicative) return { value: cote.indicative.value, kind: 'indicatif', asks: cote.indicative.asks };
   return null;
@@ -8438,7 +8590,7 @@ async function stockValues(items) {
     const k = cotes[i];
     if (!k) return;
     const seg = it.variant && it.variant !== 'Normale' ? it.variant : it.condition === 'low' ? 'Abîmées' : 'Normale';
-    const s = seg === 'Normale' ? k.price : k.variants?.[seg];
+    const s = seg === 'Normale' ? (k.doubt && k.indicative ? null : k.price) : k.variants?.[seg]; // cote à vérifier : indicatif
     if (s) out.set(it.id, { value: s.median, kind: 'ventes', confidence: s.confidence, count: s.count });
     else if (seg === 'Normale' && k.indicative) out.set(it.id, { value: k.indicative.value, kind: 'indicatif' });
   });
@@ -8601,7 +8753,11 @@ app.post('/api/lot', requireAdmin, async (req, res) => {
         const [k] = await cardCotesFor([c]);
         const st = seg === 'Normale' ? k?.price : k?.variants?.[seg];
         let v = st ? { value: st.median, kind: 'ventes', confidence: st.confidence, count: st.count } : null;
+        // Cote à vérifier (1 ou 2 ventes très loin des annonces) : l'ordre de grandeur des annonces à la place
+        if (v && seg === 'Normale' && k?.doubt && k?.indicative) v = { value: k.indicative.value, kind: 'indicatif', doubtSales: st.median };
         if (!v && seg === 'Normale' && k?.indicative) v = { value: k.indicative.value, kind: 'indicatif' };
+        // Abîmée sans cote « Abîmées » : la cote en bon état est donnée comme repère, sans être comptée
+        if (!v && seg === 'Abîmées' && k?.price && !k?.doubt) it.refNormal = k.price.median;
         if (!v && p.variant !== 'Normale') { const ind = await variantIndicative(c, p.variant); if (ind) v = { value: ind.value, kind: 'indicatif' }; }
         // Abîmée sans cote « Abîmées » : pas de valeur plutôt qu'une valeur de carte en bon état
         if (v) Object.assign(it, v, { total: Math.round(v.value * p.qty * 100) / 100 });
@@ -8621,13 +8777,14 @@ app.post('/api/lot', requireAdmin, async (req, res) => {
 // Hausses / baisses : cartes à cote fiable (haute ou moyenne, 5 ventes ou plus) seulement.
 // Plus vendues : ventes des 30 derniers jours regroupées par carte. Plus rapides : délai médian
 // entre la mise en ligne d'une annonce suivie et sa vente (au moins 3 ventes en 60 jours).
-const MARKET_MIN_SALES = 5, MARKET_ALERT_PCT = 15, MARKET_ALERT_REPEAT_MS = 7 * 86400000;
+const MARKET_MIN_PRICE = 2, MARKET_MIN_SALES = 5, MARKET_ALERT_PCT = 15, MARKET_ALERT_REPEAT_MS = 7 * 86400000;
 let _market = null; // { at, data }
 async function computeMarket() {
   const t0 = Date.now();
   const all = await allCardCotes();
   const reliable = all.filter(c => c.price && DEAL_RELIABLE.has(c.price.confidence) && c.price.count >= MARKET_MIN_SALES);
-  const pick = (k, dir) => reliable.filter(c => c.price[k] != null && (dir > 0 ? c.price[k] >= 5 : c.price[k] <= -5))
+  // Cartes de moins de 2 € écartées des hausses / baisses (9 déc. 2026) : « +58 % » sur une carte à 1 €, c'est 37 centimes
+  const pick = (k, dir) => reliable.filter(c => c.price[k] != null && c.price.median >= MARKET_MIN_PRICE && (dir > 0 ? c.price[k] >= 5 : c.price[k] <= -5))
     .sort((a, b) => dir * (b.price[k] - a.price[k])).slice(0, 15)
     .map(c => ({ name: c.name, number: c.number, setId: c.setId, setName: c.setName, median: c.price.median, count: c.price.count, confidence: c.price.confidence, trend: c.price[k] }));
   await yieldLoop();
@@ -9013,7 +9170,7 @@ async function catalogCardFor(setId, number, name) {
 async function cardValueFor(card, variant) {
   const seg = watchSegment(variant || 'Normale');
   const [cote] = await cardCotesFor([card]);
-  const s = seg === 'Normale' ? cote?.price : cote?.variants?.[seg];
+  const s = seg === 'Normale' ? (cote?.doubt && cote?.indicative ? null : cote?.price) : cote?.variants?.[seg]; // cote à vérifier : indicatif
   if (s) return { value: s.median, kind: 'ventes', count: s.count, confidence: s.confidence };
   if (seg === 'Normale' && cote?.indicative) return { value: cote.indicative.value, kind: 'indicatif' };
   const ind = seg !== 'Normale' ? await variantIndicative(card, seg) : null;
@@ -9312,9 +9469,20 @@ app.get('/api/vinted-deals', requireAdmin, async (req, res) => {
     // Référence de la variante choisie (Reverse, Tampon…) si elle a sa propre cote
     const est = (variant && variant !== 'Normale' ? cote.graded[variant] : cote.raw)?.estimate;
     const estOk = est && est.count >= 5;
-    const ref = estOk ? est.median : (analyseMedian > 0 ? analyseMedian : null);
-    if (!ref) return res.json({ success: false, error: 'Pas de médiane de référence pour cette carte' });
-    const refSource = estOk ? `estimation ${est.days} j (${est.count} ventes)` : 'cette Analyse';
+    // 9 déc. 2026 : sans cote fiable, plus jamais la médiane des annonces eBay EN COURS brute (des prix
+    // demandés : 14 € pour un Dracaufeu ex qui se vend 5,70 €, d'où de fausses « bonnes affaires »).
+    // Repère : la cote peu fiable (1 à 4 ventes) si elle n'est pas à vérifier, sinon l'ordre de grandeur
+    // tiré des annonces (corrigé de l'écart annonce / vente), sinon les annonces de l'Analyse corrigées
+    // de la même façon. Verdict ⚪ « Pas assez de ventes » dans ces cas-là, avec l'écart au repère.
+    const ind = (!variant || variant === 'Normale') ? indicativeFor(name, number) : null;
+    const weakEst = !estOk && est?.count >= 1 && !coteDoubt({ median: est.median, count: est.count }, ind) ? est : null;
+    const askRatio = _askStats.ratio || ASK_DEFAULT_RATIO;
+    let ref = null, refSource = '';
+    if (estOk) { ref = est.median; refSource = `cote sur ${est.count} ventes (${est.days} j)`; }
+    else if (weakEst) { ref = weakEst.median; refSource = `cote peu fiable : ${weakEst.count} vente${weakEst.count > 1 ? 's' : ''}`; }
+    else if (ind) { ref = ind.value; refSource = `ordre de grandeur d'après ${ind.asks} annonces eBay, pas de cote fiable`; }
+    else if (analyseMedian > 0) { ref = Math.round(analyseMedian * askRatio * 100) / 100; refSource = `ordre de grandeur d'après les annonces eBay de cette Analyse, pas de cote fiable`; }
+    if (!ref) return res.json({ success: false, error: 'Pas de prix de référence pour cette carte' });
 
     const query = number ? `${name} ${queryNumber(number)}` : name;
     let hit = _vintedDealsCache.get(query.toLowerCase());
@@ -9327,7 +9495,8 @@ app.get('/api/vinted-deals', requireAdmin, async (req, res) => {
     const matching = (frOnly ? vintedFrenchOnly : x => x)(
       hit.items.filter(it => it.price > 0 && titleMatchesCard(it.title, name, number) && !detectGrade(it.title)
         && (!variant || listingVariant(it.title, coteOpts) === variant)));
-    const refCote = { raw: { estimate: { median: ref, count: Math.max(5, est?.count || 0), days: estOk ? est.days : null } }, graded: {} };
+    // Nombre de ventes réel : sous 5, le verdict reste ⚪ « Pas assez de ventes » (règle du projet)
+    const refCote = { raw: { estimate: { median: ref, count: estOk ? Math.max(5, est.count) : (est?.count || 0), days: estOk ? est.days : null } }, graded: {} };
     let deals = matching
       .filter(it => it.price < ref)
       .sort((a, b) => a.price - b.price)
@@ -9336,8 +9505,8 @@ app.get('/api/vinted-deals', requireAdmin, async (req, res) => {
     const foreign = new Set();
     if (frOnly) for (const it of deals) if (await isForeignVintedItem(it).catch(() => false)) foreign.add(it.id);
     deals = deals.filter(it => !foreign.has(it.id))
-      .map(it => ({ ...it, verdict: verdictFor(refCote, it.price, it.title) }));
-    res.json({ success: true, ref, refSource, scanned: matching.length, deals, checkedAt: new Date(hit.at).toISOString() });
+      .map(it => ({ ...it, verdict: verdictFor(refCote, it.price, it.title), vsRef: Math.round((it.price / ref - 1) * 100) }));
+    res.json({ success: true, ref, refSource, reliable: !!estOk, scanned: matching.length, deals, checkedAt: new Date(hit.at).toISOString() });
   } catch(e) { res.json({ success: false, error: publicError(e) }); }
 });
 

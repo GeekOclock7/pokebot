@@ -1496,3 +1496,8 @@ body[data-role="user"] .anal-seg,body[data-role="guest"] .anal-seg{display:none}
 .lot-img{width:36px}
 .lot-img img{width:32px;border-radius:3px}
 .lot-table th.ct-r{text-align:right}
+/* 9 déc. 2026 : écran moyen (~800-1000 px) : « Mes cartes » passait sur 2 lignes et le logo était
+   coupé en « Poké ». Libellés sur une ligne, l'état du bot Discord réduit à son point. */
+.sec-btn span{white-space:nowrap}
+.logo-wrap{flex:none}
+@media (max-width:1100px){.status-pill #statusText{display:none}.status-pill{padding:5px 8px}}
