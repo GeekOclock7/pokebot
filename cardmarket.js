@@ -140,6 +140,9 @@ async function getCardVariants(cardName, cardNumber, enName) {
     const plainHolo = list.some(v => v.type === 'Holo' && !v.foil && !v.stamp?.length);
     const plainNormal = list.some(v => v.type === 'Normal' && !v.foil && !v.stamp?.length);
     if (card && (list.length ? plainHolo && plainNormal : card.variants?.holo && card.variants?.normal)) add('Non holo');
+    // 9 déc. 2026 : carte imprimée seulement en holo : une « non holo » est une erreur d'impression,
+    // comptée à part elle aussi (sinon elle fausse la cote normale)
+    else if (card && (list.length ? plainHolo && !plainNormal : card.variants?.holo && !card.variants?.normal)) add('Non holo');
   } catch { /* TCGdex injoignable : on ne sait pas */ }
   _variantCache.set(key, out);
   return out;

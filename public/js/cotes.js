@@ -19,6 +19,8 @@ const ctPct = x => (x > 0 ? '+' : '') + String(x).replace('.', ',') + ' %';
 // Prix affiché d'une carte (22 nov. 2026) : cote sur ventes, sinon (aucune vente) ordre de grandeur
 // tiré des annonces eBay en ligne, marqué « indicatif »
 function ctShown(c) {
+  // Cote à vérifier (9 déc. 2026) : 1 ou 2 ventes très loin des annonces en ligne → ordre de grandeur des annonces
+  if (c.price && c.doubt && c.indicative) return { value: c.indicative.value, kind: 'doute' };
   if (c.price) return { value: c.price.median, kind: 'ventes' };
   if (c.indicative) return { value: c.indicative.value, kind: 'indicatif' };
   return null;
@@ -183,10 +185,11 @@ function renderCotesGrid() {
   const grid = document.getElementById('ctGrid');
   if (!grid) return;
   const list = ctVisibleCards();
-  const priced = _ct.cards.filter(c => c.price).length;
+  const priced = _ct.cards.filter(c => c.price && !c.doubt).length;
+  const doubtful = _ct.cards.filter(c => c.price && c.doubt).length;
   const other = _ct.cards.filter(c => !c.price && c.indicative).length;
   const sum = document.getElementById('ctSummary');
-  if (sum) sum.textContent = `${priced} carte${priced > 1 ? 's' : ''} avec des ventes, ${other} avec un prix indicatif (annonces), sur ${_ct.cards.length}`
+  if (sum) sum.textContent = `${priced} carte${priced > 1 ? 's' : ''} avec des ventes, ${other} avec un prix indicatif (annonces)${doubtful ? `, ${doubtful} à vérifier` : ''}, sur ${_ct.cards.length}`
     + (_ct.more ? ' (120 premiers résultats)' : '')
     + (_ct.at ? ` · calculé à ${new Date(_ct.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : '');
   if (!list.length) {
@@ -203,6 +206,7 @@ function ctCardHtml(c) {
   const shown = ctShown(c);
   const weak = false; // (étape 4 lisibilité) plus d'orange : seul « peu fiable » reste signalé
   const meta = !shown ? '' : shown.kind === 'indicatif' ? `indicatif · ${c.indicative.asks} annonces en ligne`
+    : shown.kind === 'doute' ? `<span class="ct-warn">à vérifier</span> · ${p.count} vente${p.count > 1 ? 's' : ''} à ${ctEur(p.median)}, loin des ${c.indicative.asks} annonces en ligne`
     : `${p.count} vente${p.count > 1 ? 's' : ''} · ${p.days} j${p.count < 5 ? ' · <span class="ct-warn">peu fiable</span>' : ''}${p.lastAt ? ` · dernière ${lastSaleText(p.lastAt)}` : ''}`;
   const trend = p?.trend30 != null ? `<span class="ct-trend ${p.trend30 > 0 ? 'up' : p.trend30 < 0 ? 'down' : ''}">${ctPct(p.trend30)} / 30 j</span>` : '';
   const vars = Object.entries(c.variants || {}).map(([k, v]) => `<span class="ct-var">${escHtml(k)} ${ctEur(v.median)}</span>`).join('');
@@ -211,7 +215,7 @@ function ctCardHtml(c) {
     <div class="ct-info">
       <div class="ct-name">${escHtml(c.name)}</div>
       <div class="ct-num">${escHtml(c.number)}${_ct.mode === 'search' ? ' · ' + escHtml(c.setName || '') : ''}</div>
-      <div class="ct-price${shown ? '' : ' none'}">${shown ? (shown.kind === 'indicatif' ? '≈ ' : '') + ctEur(shown.value) : 'Pas de vente'}</div>
+      <div class="ct-price${shown ? '' : ' none'}">${shown ? (shown.kind !== 'ventes' ? '≈ ' : '') + ctEur(shown.value) : 'Pas de vente'}</div>
       ${shown ? `<div class="ct-meta${weak ? ' weak' : ''}">${meta}</div>` : ''}
       ${trend}
       ${vars ? `<div class="ct-vars">${vars}</div>` : ''}
