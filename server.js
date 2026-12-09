@@ -7858,10 +7858,20 @@ app.post('/api/search', rateLimit, checkGuestLimit, async (req, res) => {
     }
   }
 
-  // Filtre d'affichage par variante ; toutes les ventes restent enregistrées pour la cote
-  const shown = variant && Array.isArray(ebayData.results)
-    ? { ...ebayData, results: ebayData.results.filter(it => listingVariant(it.title, coteOpts) === variant) } : ebayData;
-  const result = { cardName, searchParams: { ...searchParams, variant }, variantWarning, ebay: shown, timestamp: new Date().toISOString() };
+  // Filtre d'affichage par variante ; toutes les ventes restent enregistrées pour la cote.
+  // 9 déc. 2026 : sans variante choisie, seulement la version normale (comme la cote), et jamais les
+  // Jumbo / grand format ni les lots : avant, une Analyse mélangeait Jumbo, « stamp ligue » et une
+  // annonce à 822 €, d'où une moyenne sans rapport avec la carte.
+  let shown = ebayData, hiddenOther = 0;
+  if (Array.isArray(ebayData.results)) {
+    const wanted = variant || 'Normale';
+    const keep = it => !OVERSIZE_RE.test(it.title || '') && !/\bgrand\s+format\b/i.test(it.title || '') && isUsableSale(it.title || '')
+      && (gradedOnly || listingVariant(it.title, coteOpts) === wanted);
+    const results = ebayData.results.filter(keep);
+    hiddenOther = ebayData.results.length - results.length;
+    shown = { ...ebayData, results };
+  }
+  const result = { cardName, searchParams: { ...searchParams, variant }, variantWarning, ebay: shown, hiddenOther, timestamp: new Date().toISOString() };
 
   // Les ventes d'une Analyse admin alimentent aussi l'historique de la cote
   // (INSERT OR IGNORE sur le lien : pas de doublon si la recherche sort du cache).
@@ -7878,15 +7888,31 @@ app.post('/api/search', rateLimit, checkGuestLimit, async (req, res) => {
   }
 
   // Sauvegarde automatique en BDD si demandée
-  if (req.body.autoSave && shown.results?.length > 0) {
+  // 9 déc. 2026 : on garde la cote sur ventes quand il y en a une (source « cote »), sinon les prix des
+  // annonces en cours (source « annonces »), pour que Mes analyses ne prenne plus 55 annonces pour
+  // 55 ventes. Même carte déjà enregistrée dans les dernières 24 h : la ligne est mise à jour.
+  if (req.body.autoSave && (shown.results?.length > 0 || result.cote)) {
     try {
-      const stats = computeStats(shown.results);
-      if (stats) {
-        const info = await dbRun(
-          'INSERT INTO analyses (card_name,card_number,serie,avg_price,median,min_price,max_price,count,currency,source,note) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-          [cardName, cardNumber||'', serieName||'', stats.avg, stats.median, stats.min, stats.max, stats.count, stats.currency, 'ebay', '']
-        );
-        result.savedId = info.lastID;
+      const seg = variant && variant !== 'Normale' ? result.cote?.graded?.[variant] : result.cote?.raw;
+      const est = seg?.estimate;
+      const listing = shown.results?.length ? computeStats(shown.results) : null;
+      const row = est?.count > 0 && est.median > 0
+        ? { avg: est.median, median: est.median, min: seg.min ?? est.median, max: seg.max ?? est.median, count: est.count, currency: '€', source: 'cote' }
+        : listing ? { ...listing, source: ebayData.method === 'playwright-sold' ? 'ventes' : 'annonces' } : null;
+      if (row) {
+        const prev = await dbGet(`SELECT id FROM analyses WHERE lower(card_name) = lower(?) AND card_number = ? AND created_at > datetime('now', 'localtime', '-1 day') ORDER BY id DESC LIMIT 1`,
+          [cardName, cardNumber || '']);
+        if (prev) {
+          await dbRun(`UPDATE analyses SET serie = ?, avg_price = ?, median = ?, min_price = ?, max_price = ?, count = ?, currency = ?, source = ?, created_at = datetime('now', 'localtime') WHERE id = ?`,
+            [serieName || '', row.avg, row.median, row.min, row.max, row.count, row.currency, row.source, prev.id]);
+          result.savedId = prev.id;
+        } else {
+          const info = await dbRun(
+            'INSERT INTO analyses (card_name,card_number,serie,avg_price,median,min_price,max_price,count,currency,source,note) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            [cardName, cardNumber||'', serieName||'', row.avg, row.median, row.min, row.max, row.count, row.currency, row.source, '']
+          );
+          result.savedId = info.lastID;
+        }
       }
     } catch(err) { console.error('BDD save erreur:', err.message); }
   }
@@ -9426,9 +9452,20 @@ app.get('/api/vinted-deals', requireAdmin, async (req, res) => {
     // Référence de la variante choisie (Reverse, Tampon…) si elle a sa propre cote
     const est = (variant && variant !== 'Normale' ? cote.graded[variant] : cote.raw)?.estimate;
     const estOk = est && est.count >= 5;
-    const ref = estOk ? est.median : (analyseMedian > 0 ? analyseMedian : null);
-    if (!ref) return res.json({ success: false, error: 'Pas de médiane de référence pour cette carte' });
-    const refSource = estOk ? `estimation ${est.days} j (${est.count} ventes)` : 'cette Analyse';
+    // 9 déc. 2026 : sans cote fiable, plus jamais la médiane des annonces eBay EN COURS brute (des prix
+    // demandés : 14 € pour un Dracaufeu ex qui se vend 5,70 €, d'où de fausses « bonnes affaires »).
+    // Repère : la cote peu fiable (1 à 4 ventes) si elle n'est pas à vérifier, sinon l'ordre de grandeur
+    // tiré des annonces (corrigé de l'écart annonce / vente), sinon les annonces de l'Analyse corrigées
+    // de la même façon. Verdict ⚪ « Pas assez de ventes » dans ces cas-là, avec l'écart au repère.
+    const ind = (!variant || variant === 'Normale') ? indicativeFor(name, number) : null;
+    const weakEst = !estOk && est?.count >= 1 && !coteDoubt({ median: est.median, count: est.count }, ind) ? est : null;
+    const askRatio = _askStats.ratio || ASK_DEFAULT_RATIO;
+    let ref = null, refSource = '';
+    if (estOk) { ref = est.median; refSource = `cote sur ${est.count} ventes (${est.days} j)`; }
+    else if (weakEst) { ref = weakEst.median; refSource = `cote peu fiable : ${weakEst.count} vente${weakEst.count > 1 ? 's' : ''}`; }
+    else if (ind) { ref = ind.value; refSource = `ordre de grandeur d'après ${ind.asks} annonces eBay, pas de cote fiable`; }
+    else if (analyseMedian > 0) { ref = Math.round(analyseMedian * askRatio * 100) / 100; refSource = `ordre de grandeur d'après les annonces eBay de cette Analyse, pas de cote fiable`; }
+    if (!ref) return res.json({ success: false, error: 'Pas de prix de référence pour cette carte' });
 
     const query = number ? `${name} ${queryNumber(number)}` : name;
     let hit = _vintedDealsCache.get(query.toLowerCase());
@@ -9441,7 +9478,8 @@ app.get('/api/vinted-deals', requireAdmin, async (req, res) => {
     const matching = (frOnly ? vintedFrenchOnly : x => x)(
       hit.items.filter(it => it.price > 0 && titleMatchesCard(it.title, name, number) && !detectGrade(it.title)
         && (!variant || listingVariant(it.title, coteOpts) === variant)));
-    const refCote = { raw: { estimate: { median: ref, count: Math.max(5, est?.count || 0), days: estOk ? est.days : null } }, graded: {} };
+    // Nombre de ventes réel : sous 5, le verdict reste ⚪ « Pas assez de ventes » (règle du projet)
+    const refCote = { raw: { estimate: { median: ref, count: estOk ? Math.max(5, est.count) : (est?.count || 0), days: estOk ? est.days : null } }, graded: {} };
     let deals = matching
       .filter(it => it.price < ref)
       .sort((a, b) => a.price - b.price)
@@ -9450,8 +9488,8 @@ app.get('/api/vinted-deals', requireAdmin, async (req, res) => {
     const foreign = new Set();
     if (frOnly) for (const it of deals) if (await isForeignVintedItem(it).catch(() => false)) foreign.add(it.id);
     deals = deals.filter(it => !foreign.has(it.id))
-      .map(it => ({ ...it, verdict: verdictFor(refCote, it.price, it.title) }));
-    res.json({ success: true, ref, refSource, scanned: matching.length, deals, checkedAt: new Date(hit.at).toISOString() });
+      .map(it => ({ ...it, verdict: verdictFor(refCote, it.price, it.title), vsRef: Math.round((it.price / ref - 1) * 100) }));
+    res.json({ success: true, ref, refSource, reliable: !!estOk, scanned: matching.length, deals, checkedAt: new Date(hit.at).toISOString() });
   } catch(e) { res.json({ success: false, error: publicError(e) }); }
 });
 
