@@ -44,7 +44,7 @@ async function loadCotesTab() {
 function renderCotesShell() {
   const el = document.getElementById('cotesContent');
   if (!el) return;
-  const opts = _ct.sets.map(s => `<option value="${escHtml(s.id)}"${s.id === _ct.setId ? ' selected' : ''}>${escHtml(s.name)}${s.releaseDate ? ' · ' + escHtml(s.releaseDate.slice(0, 4)) : ''}</option>`).join('');
+  const opts = _ct.sets.map(s => `<option value="${escHtml(s.id)}"${s.id === _ct.setId ? ' selected' : ''}>${escHtml(s.name)}${s.releaseDate ? ' · ' + escHtml(s.releaseDate.slice(0, 4)) : ''}${s.priced != null && s.cards ? ` · ${s.priced}/${s.cards} cotées` : ''}</option>`).join('');
   el.innerHTML = `
     <div class="ct-head">
       <div>
@@ -189,7 +189,13 @@ function renderCotesGrid() {
   const doubtful = _ct.cards.filter(c => c.price && c.doubt).length;
   const other = _ct.cards.filter(c => !c.price && c.indicative).length;
   const sum = document.getElementById('ctSummary');
-  if (sum) sum.textContent = `${priced} carte${priced > 1 ? 's' : ''} avec des ventes, ${other} avec un prix indicatif (annonces)${doubtful ? `, ${doubtful} à vérifier` : ''}, sur ${_ct.cards.length}`
+  // Couverture (9 déc. 2026) : part des cartes de la série qui ont une vraie cote sur ventes
+  const pct = _ct.cards.length ? Math.round(priced / _ct.cards.length * 100) : 0;
+  if (sum) sum.innerHTML = (_ct.mode === 'set' && _ct.cards.length
+      ? `<span class="ct-cov"><span class="ct-cov-bar"><span style="width:${pct}%"></span></span><b>${priced} / ${_ct.cards.length} cartes cotées sur ventes (${pct} %)</b></span> `
+      : `${priced} carte${priced > 1 ? 's' : ''} avec des ventes, `)
+    + escHtml(`${other} avec un prix indicatif (annonces)${doubtful ? `, ${doubtful} à vérifier` : ''}`)
+    + (_ct.mode === 'search' ? escHtml(`, sur ${_ct.cards.length}`) : '')
     + (_ct.more ? ' (120 premiers résultats)' : '')
     + (_ct.at ? ` · calculé à ${new Date(_ct.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : '');
   if (!list.length) {

@@ -84,6 +84,8 @@ switchTab = function(id, btn) {
   }
   const active = btn || document.querySelector('.tab-btn.active');
   const sec = active?.dataset?.sec;
+  // Onglet ouvert dans Cartes (9 déc. 2026) : la barre d'Analyse n'est affichée que dans Analyser
+  if (sec === 'prix') document.body.dataset.ptab = _navTabId(active) || (id || '').replace(/^idle-/, '');
   if (sec) {
     _navRemember(sec, _navTabId(active) || (id || '').replace(/^idle-/, ''));
     applySectionUI(sec);
@@ -103,6 +105,7 @@ showIdleWithTabs = function() {
 const _navOrigRender = renderResults;
 renderResults = function(data) {
   _navOrigRender(data);
+  document.body.dataset.ptab = 'analyse';
   applySectionUI('prix');
   window.scrollTo({ top: 0 });
 };
@@ -212,7 +215,10 @@ function hdrSearchGo() {
   const inp = document.getElementById('hdrSearch');
   const v = (inp?.value || '').trim();
   const qs = document.getElementById('quickSearch');
-  if (!v) { setSection('prix'); setTimeout(() => qs?.focus(), 50); return; }
+  const openAnalyse = () => { setSection('prix');
+    const b = [...document.querySelectorAll('.tabs .tab-btn[data-sec="prix"]')].find(x => /'(idle-main|analyse)'/.test(x.getAttribute('onclick') || ''));
+    if (b) b.click(); };
+  if (!v) { openAnalyse(); setTimeout(() => qs?.focus(), 50); return; }
   qs.value = v;
   onQuickSearchInput();
   inp.value = '';

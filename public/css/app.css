@@ -1348,7 +1348,7 @@ body:not([data-role="admin"]) .tab-btn[data-sec="reglages"]{display:none!importa
 .hdr-search svg{position:absolute;left:11px;color:var(--t3);pointer-events:none}
 .hdr-search input{width:100%;height:36px;padding:0 12px 0 34px!important;border-radius:var(--r-ctl);font-size:14px!important}
 .hdr-search-btn{display:none;width:44px;height:44px;border:0;background:transparent;color:var(--t2);border-radius:var(--r-ctl);align-items:center;justify-content:center;cursor:pointer}
-body[data-sec="prix"] .hdr-search,body[data-sec="prix"] .hdr-search-btn{display:none!important}
+body[data-sec="prix"]:not([data-ptab]) .hdr-search,body[data-sec="prix"]:not([data-ptab]) .hdr-search-btn,body[data-sec="prix"][data-ptab="analyse"] .hdr-search,body[data-sec="prix"][data-ptab="analyse"] .hdr-search-btn,body[data-sec="prix"][data-ptab="main"] .hdr-search,body[data-sec="prix"][data-ptab="main"] .hdr-search-btn{display:none!important}
 @media (max-width:1100px){.hdr-search{width:180px}}
 @media (max-width:640px){
   .hdr-search{display:none}
@@ -1501,3 +1501,10 @@ body[data-role="user"] .anal-seg,body[data-role="guest"] .anal-seg{display:none}
 .sec-btn span{white-space:nowrap}
 .logo-wrap{flex:none}
 @media (max-width:1100px){.status-pill #statusText{display:none}.status-pill{padding:5px 8px}}
+/* Couverture d'une série (9 déc. 2026) */
+.ct-cov{display:inline-flex;align-items:center;gap:8px;margin-right:6px;color:var(--t1)}
+.ct-cov-bar{display:inline-block;width:90px;height:6px;border-radius:3px;background:var(--bd);overflow:hidden;vertical-align:middle}
+.ct-cov-bar span{display:block;height:100%;background:var(--ice2,#4c8dff)}
+/* 9 déc. 2026 : barre d'Analyse seulement dans l'onglet Analyser (avant : en haut de Cotes, Marché,
+   Calculateur… et un tiers de l'écran sur téléphone). La recherche de l'en-tête reste partout. */
+body[data-sec="prix"][data-ptab]:not([data-ptab="analyse"]):not([data-ptab="main"]) .search-panel{display:none}
