@@ -549,7 +549,7 @@ function navTabsHtml(idle) {
       ${tab('veille', 'taches', 'Analyses programmées', 'loadTasks', 'tab-btn-admin')}
       ${tab('collection', 'goals', 'Objectifs', 'loadGoals', 'tab-btn-admin')}
       ${tab('collection', 'stock', 'Mon stock', 'loadStockTab', 'tab-btn-admin')}
-      ${tab('collection', 'ventes', 'Mes ventes', 'loadVentesTab', 'tab-btn-admin')}
+      ${tab('collection', 'ventes', 'Outils Vinted', 'loadVentesTab', 'tab-btn-admin')}
       ${set('sante', 'Santé des tâches', 'openHealthPanel()')}
       ${set('serveur', 'Serveur', 'openServerPanel()')}
       ${set('comptes', 'Comptes', 'openAdminAccounts()')}

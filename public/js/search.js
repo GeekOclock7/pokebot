@@ -407,10 +407,10 @@ function renderResults(data) {
       </div>
       ${data.variantWarning ? `<div style="margin:0 0 14px;padding:10px 14px;border:1px solid var(--bd3);border-radius:10px;color:var(--fire2);font-size:13px">⚠ ${escHtml(data.variantWarning)}</div>` : ''}
       ${avg || data.cote ? `<div class="an-hero">
-        ${renderEstimateHero(data.cote, data.searchParams?.variant)}
+        ${renderEstimateHero(data.cote, data.searchParams?.variant, data.indicative)}
         <div class="an-refs">
           ${avg ? `<section class="an-ref">
-            <div class="an-ref-title">${data.ebay?.method === 'cardmarket' ? 'Prix CardMarket' : isActive ? 'Annonces eBay en cours' : 'Ventes eBay trouvées'}</div>
+            <div class="an-ref-title">${data.ebay?.method === 'cardmarket' ? 'Prix CardMarket' : isActive ? 'Annonces eBay en cours · comparaison' : 'Ventes eBay trouvées'}</div>
             <div class="an-tiles">
               <div class="an-tile"><div class="an-k">Moyenne</div><div class="an-v" id="anAvg">${fmtEur(avg, cur)}</div></div>
               <div class="an-tile"><div class="an-k">Médiane</div><div class="an-v" id="anMedian">${fmtEur(median, cur)}</div></div>
@@ -477,12 +477,22 @@ function renderResults(data) {
 
 /* ── CARDMARKET (moyennes publiées, via TCGdex) ── */
 // Estimation = cote 90 j (vraies ventes enregistrées), en premier et bien visible
-function renderEstimateHero(cote, variant = '') {
+function renderEstimateHero(cote, variant = '', indicative = null) {
   // Période la plus récente avec assez de ventes (3, 7, 14, 30 ou 90 j), calculée dans cote.js.
   // Variante choisie (Reverse, Tampon…) : sa propre cote ; Normale / Toutes : la cote normale.
   const seg = variant && variant !== 'Normale' ? cote?.graded?.[variant] : cote?.raw;
   const r = seg?.estimate;
   const label = variant && variant !== 'Normale' ? ` ${escHtml(variant)}` : '';
+  // 9 déc. 2026 (revue revendeur, Pikachu ex 238/191) : sans vente, un seul repère principal, expliqué.
+  // Les prix demandés et CardMarket restent à côté, présentés comme des comparaisons.
+  if ((!r || !r.count) && !label && indicative?.value) {
+    return `<section class="an-est">
+      <div class="an-est-label">Repère principal · ordre de grandeur</div>
+      <div class="an-est-val">${fmtEur(indicative.value)}</div>
+      <div class="an-est-conf">Aucune vente enregistrée : ce n'est pas une cote.</div>
+      <div class="an-note">Calculé sur ${indicative.asks} annonce${indicative.asks > 1 ? 's' : ''} eBay suivie${indicative.asks > 1 ? 's' : ''} par le Pi (prix demandé médian ${fmtEur(indicative.askMedian)}), corrigé de l'écart habituel entre prix demandé et prix vendu. C'est aussi le repère du bloc Vinted.</div>
+    </section>`;
+  }
   if (!r || !r.count) return label ? `<section class="an-est"><div class="an-est-label">Estimation${label}</div><div class="an-note">Pas encore de vente enregistrée pour cette variante</div></section>` : '';
   const tile = (k, v) => `<div class="an-tile"><div class="an-k">${k}</div><div class="an-v">${v}</div></div>`;
   return `<section class="an-est">
@@ -509,7 +519,7 @@ function renderCardmarketHero(cm) {
   const upd = cm.updated ? new Date(cm.updated).toLocaleDateString('fr-FR') : '';
   const tile = (k, v) => `<div class="an-tile"><div class="an-k">${k}</div><div class="an-v">${fmtEur(v)}</div></div>`;
   return `<section class="an-ref">
-    <div class="an-ref-title">CardMarket</div>
+    <div class="an-ref-title">CardMarket · comparaison</div>
     <div class="an-tiles">
       ${tile('Moy. 7 j', cm.avg7 ?? cm.trend)}
       ${tile('Tendance', cm.trend)}
@@ -517,6 +527,7 @@ function renderCardmarketHero(cm) {
       ${tile('Dès', cm.low)}
     </div>
     <div class="an-note"><a href="${escHtml(cm.url)}" target="_blank" rel="noopener">${escHtml(cm.cardName)} · ${escHtml(cm.setName)}</a>${upd ? ' · ' + upd : ''}</div>
+    <div class="an-note">Comparaison seulement : moyennes CardMarket toutes langues confondues (surtout la version anglaise), pas le prix de la carte française.</div>
   </section>`;
 }
 

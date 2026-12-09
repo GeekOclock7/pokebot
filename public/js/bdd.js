@@ -53,7 +53,7 @@ function renderBDD() {
   if (!el) return;
 
   const saveBtn = window._lastResults?.ebay?.results?.length
-    ? `<button class="btn-test" onclick="saveCurrentToBDD()" style="margin-left:auto">Sauvegarder l'analyse</button>`
+    ? `<button class="btn-test" onclick="saveCurrentToBDD()" style="margin-left:auto">Sauvegarder la dernière analyse${window._lastResults?.cardName ? ' (' + escHtml(window._lastResults.cardName) + ')' : ''}</button>`
     : '';
 
   if (!bddData.length) {

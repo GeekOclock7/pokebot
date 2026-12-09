@@ -5,7 +5,8 @@
    (/api/ebay-deals). Filtres : prix mini, série, variante, type d'annonce. */
 
 let _deals = { data: null, loading: false };
-let _dealsF = { min: '', set: '', variant: '', kind: '', suspects: false };
+// 9 déc. 2026 : prix mini 5 € par défaut (sous 5 €, le port mange la marge)
+let _dealsF = { min: '5', gain: '', set: '', variant: '', kind: '', suspects: false };
 
 async function loadDealsTab(force) {
   const el = document.getElementById('dealsContent');
@@ -14,6 +15,7 @@ async function loadDealsTab(force) {
   if (!_deals.data) el.innerHTML = '<div class="no-res">Chargement…</div>';
   const q = new URLSearchParams();
   if (_dealsF.min) q.set('min', _dealsF.min);
+  if (_dealsF.gain !== '') q.set('gain', _dealsF.gain);
   if (_dealsF.set) q.set('set', _dealsF.set);
   if (_dealsF.variant) q.set('variant', _dealsF.variant);
   if (_dealsF.kind) q.set('kind', _dealsF.kind);
@@ -47,12 +49,13 @@ function renderDealsTab() {
       <h2 class="goals-title">Sous la cote</h2>
       <button class="btn-ghost" onclick="loadDealsTab(true)">Actualiser</button>
     </div>
-    <div class="ct-sub" style="margin:-4px 0 14px">Annonces eBay déjà suivies par le Pi, sous ${t.bin} % d'une cote fiable en achat immédiat, ou sous ${t.auction} % pour une enchère qui finit dans moins de ${t.auctionHours} h. Les gradées, lots, Jumbo et annonces étrangères sont écartés. La cote est un prix vendeur, sans les frais d'acheteur eBay.${when ? ' Calcul du ' + when + ', mis à jour toutes les 2 h.' : ''}</div>`;
+    <details class="ct-sub deals-help" style="margin:-4px 0 14px"><summary>Annonces eBay nettement sous la cote, avec le gain après port. Comment c'est calculé</summary>Annonces eBay déjà suivies par le Pi, sous ${t.bin} % d'une cote fiable en achat immédiat, ou sous ${t.auction} % pour une enchère qui finit dans moins de ${t.auctionHours} h. Les gradées, lots, Jumbo et annonces étrangères sont écartés. Seules les annonces revues par le Pi depuis moins de ${t.binFreshH || 24} h (achat immédiat) ou ${t.auctionFreshH || 2} h (enchère) sont montrées ; les autres sont relues en priorité. Le gain estimé est la cote moins le prix, les frais de protection acheteur eBay et ${ctEur(t.shipping ?? 3)} de port.${when ? ' Calcul du ' + when + ', mis à jour toutes les 2 h.' : ''}${d.staleHidden ? ` ${d.staleHidden} annonce${d.staleHidden > 1 ? 's' : ''} en attente de relecture.` : ''}</details>`;
   if (d.pending) { el.innerHTML = head + '<div class="no-res">Les cotes de la nuit ne sont pas encore calculées (environ 30 min après un redémarrage).</div>'; return; }
   if (d.computing) { el.innerHTML = head + '<div class="no-res">Calcul en cours sur le Pi (une à deux minutes). La liste s’affichera toute seule.</div>'; return; }
   const opt = (v, label, cur) => `<option value="${escHtml(v)}"${v === cur ? ' selected' : ''}>${escHtml(label)}</option>`;
   const filters = `<div class="deals-filters">
       <label>Prix mini <input type="number" min="0" step="1" inputmode="decimal" value="${escHtml(_dealsF.min)}" placeholder="0" onchange="setDealsFilter('min', this.value)"></label>
+      <label>Gain mini <input type="number" step="1" inputmode="decimal" value="${escHtml(_dealsF.gain)}" placeholder="—" onchange="setDealsFilter('gain', this.value)"></label>
       <label>Série <select onchange="setDealsFilter('set', this.value)">${opt('', 'Toutes', _dealsF.set)}${(d.sets || []).map(s => opt(s.id, s.name, _dealsF.set)).join('')}</select></label>
       <label>Variante <select onchange="setDealsFilter('variant', this.value)">${opt('', 'Toutes', _dealsF.variant)}${(d.variants || []).map(v => opt(v, v, _dealsF.variant)).join('')}</select></label>
       <label>Type <select onchange="setDealsFilter('kind', this.value)">${opt('', 'Tous', _dealsF.kind)}${opt('bin', 'Achat immédiat', _dealsF.kind)}${opt('auction', 'Enchères', _dealsF.kind)}</select></label>
@@ -69,9 +72,9 @@ function renderDealsTab() {
       <div class="ct-listing-main">
         <div class="ct-listing-title" title="${escHtml(l.title || '')}"><a href="${escHtml(href || '')}" target="_blank" rel="noopener">${escHtml(l.title || '')}</a></div>
         <div class="ct-sub"><button class="acc-link" onclick="openCardSheetBy(${jsArg(l.card.setId)}, ${jsArg(l.card.number)}, ${jsArg(l.card.name)})">${escHtml(l.card.name)} ${escHtml(l.card.number)}</button> · ${escHtml(l.card.setName || '')}${seg}</div>
-        <div class="ct-sub">${type} · ${goalAgo(l.lastSeen)} · <span class="goal-deal-pct good">${l.pct} % de la cote (${ctEur(l.cote)}, confiance ${escHtml(l.confidence)})</span>${l.suspect ? ' · <b>prix suspect</b>' : ''}</div>
+        <div class="ct-sub">${type} · ${l.auction ? goalAgo(l.lastSeen).replace(/^vue/, 'prix lu') : goalAgo(l.lastSeen)} · ${l.pct} % de la cote (${ctEur(l.cote)}, confiance ${escHtml(l.confidence)})${l.suspect ? ' · <b>prix suspect</b>' : ''}</div>
       </div>
-      <b class="ct-listing-price">${ctEur(l.price)}</b>
+      <div class="deal-right"><b class="ct-listing-price">${ctEur(l.price)}</b>${l.gain != null ? `<span class="goal-deal-pct ${l.gain > 0 ? 'good' : ''}" title="Cote − prix − frais acheteur eBay − port estimé">${l.gain > 0 ? '+' : ''}${ctEur(l.gain)} net</span>` : ''}</div>
     </div>`;
   }).join('');
   el.innerHTML = head + filters + doubt + `<div class="ct-sub" style="margin-bottom:8px">${d.total} annonce${d.total > 1 ? 's' : ''}${d.total > d.list.length ? ', les ' + d.list.length + ' premières affichées' : ''}, les moins chères par rapport à la cote d'abord.</div><div class="ct-listings">${rows}</div>`;

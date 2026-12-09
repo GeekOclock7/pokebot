@@ -7,6 +7,7 @@
      /api/tracking         cartes suivies et leur cote 90 j (tendance 7 j / 30 j)
      /api/restock-watches  radar restock
      /api/health           santé des tâches, place sur la carte SD, quota eBay
+     /api/ebay-deals       Sous la cote (9 déc. 2026)
      /api/goals-summary    objectifs : reste à acheter, annonces à 85 % de la cote ou moins
    Admin seulement pour ces routes. Les membres et invités voient la recherche et
    leurs recherches récentes (historique local). Relu au plus une fois par minute. */
@@ -31,6 +32,7 @@ async function loadAccueil(force) {
   data.watches  = await get('/api/vinted-watches');
   data.radar    = await get('/api/restock-watches');
   data.health   = await get('/api/health');
+  data.deals    = await get('/api/ebay-deals?min=5');
   // Objectifs en dernier et sans bloquer le reste : leur calcul peut prendre plusieurs secondes sur le Pi
   data.goals    = _acc.data?.goals || 'loading';
   _acc = { at: Date.now(), data, busy: true };
@@ -170,9 +172,11 @@ function renderAccueil(el, d) {
   const bad = cr.filter(c => ['erreur', 'arret', 'bloque'].includes(c.status));
   const sd = h?.data?.sdDisk || h?.system?.disk;
   const q = h?.system?.ebayQuota;
-  const server = `<button class="acc-card acc-click${bad.length ? ' acc-bad' : ''}" onclick="accGo('reglages','sante')">
+  // 9 déc. 2026 : moins de 1 Go libre sur la carte SD = tuile en orange, et c'est écrit en premier
+  const sdLow = sd && sd.freeMb < 1024;
+  const server = `<button class="acc-card acc-click${bad.length ? ' acc-bad' : sdLow ? ' acc-warn' : ''}" onclick="accGo('reglages','sante')">
       <div class="acc-k">Serveur</div>
-      <div class="acc-v acc-v-sm">${!h ? '—' : bad.length ? `${bad.length} tâche${bad.length > 1 ? 's' : ''} en erreur` : 'Tâches OK'}</div>
+      <div class="acc-v acc-v-sm">${!h ? '—' : bad.length ? `${bad.length} tâche${bad.length > 1 ? 's' : ''} en erreur` : sdLow ? 'Carte SD presque pleine' : 'Tâches OK'}</div>
       <div class="acc-sub">${h ? [
         `${cr.filter(c => c.status === 'ok').length} OK, ${cr.filter(c => !['ok', 'erreur', 'arret', 'bloque'].includes(c.status)).length} en attente ou en pause`,
         sd ? `SD : ${(sd.freeMb / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go libres` : '',
@@ -181,5 +185,16 @@ function renderAccueil(el, d) {
       ${bad.slice(0, 3).map(c => `<div class="acc-line"><span>${escHtml(c.label)}</span></div>`).join('')}
     </button>`;
 
-  el.innerHTML = head + `<div class="acc-grid">${detected}${vinted}${radar}${server}${_accGoals(d.goals)}${tracked}${recent}</div>`;
+  // 9 déc. 2026 (revues du jour) : « Sous la cote » (bonnes affaires eBay) en tête ; les tuiles des
+  // fonctions mises de côté (alertes Vinted, radar) n'apparaissent que si elles servent
+  const dl = d.deals?.success ? d.deals : null;
+  const dealsList = (dl?.list || []).filter(x => x.gain == null || x.gain > 0);
+  const deals = `<button class="acc-card acc-click" onclick="accGo('veille','deals')">
+      <div class="acc-k">Sous la cote</div>
+      <div class="acc-v">${dl && !dl.pending && !dl.computing ? _accNum(dealsList.length) : '—'}</div>
+      <div class="acc-sub">${dl?.pending || dl?.computing ? 'Calcul en cours' : dl ? 'annonces eBay à 5 € ou plus, sous la cote, avec un gain après port' : 'Indisponible'}</div>
+      ${dealsList.slice(0, 3).map(x => `<div class="acc-line"><span>${escHtml(x.card?.name || '')} ${escHtml(x.card?.number || '')}</span><b>${fmtEur(x.price)}</b></div>`).join('')}
+    </button>`;
+  const showVinted = nWatch > 0 || alerts.length > 0, showRadar = rw.length > 0;
+  el.innerHTML = head + `<div class="acc-grid">${detected}${deals}${showVinted ? vinted : ''}${showRadar ? radar : ''}${server}${_accGoals(d.goals)}${tracked}${recent}</div>`;
 }

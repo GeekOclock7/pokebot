@@ -211,7 +211,33 @@ function openMesAnalyses(view, btn) {
 }
 
 /* ── Recherche dans l'en-tête (toutes les sections sauf Cartes, qui a sa grande barre) ── */
-function hdrSearchGo() {
+// 9 déc. 2026 (revue collectionneur) : la recherche de l'en-tête ouvre d'abord la fiche de la carte
+// (gratuite, instantanée, lue dans le catalogue). Plusieurs cartes possibles : liste dans Cotes et
+// catalogue. Carte absente du catalogue : Analyse eBay, comme avant (qui reste le bouton d'Analyser).
+async function hdrSearchCatalog(v) {
+  if (!_navIsAdmin() || typeof openCardSheet !== 'function') return false;
+  let { name, number } = parseQuickSearch(v);
+  // « ronflex 143 » : numéro seul en fin de saisie (sans « /total »)
+  const m = !number && name.match(/^(.*\S)\s+(\d{1,3})$/);
+  if (m) { name = m[1]; number = m[2]; }
+  if (!name || name.length < 2) return false;
+  const d = await fetch('/api/prices/search?q=' + encodeURIComponent(name), { credentials: 'include' }).then(r => r.json()).catch(() => null);
+  if (!d?.success || !d.cards?.length) return false;
+  const nk = x => String(x || '').toLowerCase().split('/')[0].trim().replace(/^([a-z]*)0+(?=\d)/, '$1');
+  const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  let hits = number ? d.cards.filter(c => nk(c.number) === nk(number)) : d.cards.filter(c => norm(c.name) === norm(name));
+  if (!hits.length) return false;
+  if (hits.length === 1) { openCardSheet(hits[0]); return true; }
+  setSection('prix');
+  // Mode recherche posé AVANT l'ouverture de l'onglet : son premier chargement lance alors cette
+  // recherche au lieu de la dernière série vue
+  if (typeof _ct !== 'undefined') { _ct.mode = 'search'; _ct.query = name; _ct.numFilter = number || ''; }
+  const pid = _navPid('cotes');
+  if (_tabLoaded.has(pid)) { switchTab(pid, _navBtn('cotes')); ctSearchAll(name, number); }
+  else openCotesCatalogue();
+  return true;
+}
+async function hdrSearchGo() {
   const inp = document.getElementById('hdrSearch');
   const v = (inp?.value || '').trim();
   const qs = document.getElementById('quickSearch');
@@ -219,6 +245,7 @@ function hdrSearchGo() {
     const b = [...document.querySelectorAll('.tabs .tab-btn[data-sec="prix"]')].find(x => /'(idle-main|analyse)'/.test(x.getAttribute('onclick') || ''));
     if (b) b.click(); };
   if (!v) { openAnalyse(); setTimeout(() => qs?.focus(), 50); return; }
+  if (await hdrSearchCatalog(v).catch(() => false)) { inp.value = ''; inp.blur(); return; }
   qs.value = v;
   onQuickSearchInput();
   inp.value = '';

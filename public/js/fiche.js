@@ -29,7 +29,7 @@ async function openCardSheet(c) {
   ].join('');
   const shown = ctShown(c);
   const ind = c.indicative
-    ? `<div class="ct-sub" style="margin-top:8px">Indicatif d'après ${c.indicative.asks} annonces eBay en ligne : ${ctEur(c.indicative.value)} (prix médian des annonces ${ctEur(c.indicative.askMedian)}, corrigé de l'écart habituel entre annonce et vente). Ordre de grandeur seulement : en général à ± 50 % du prix réellement obtenu.</div>` : '';
+    ? `<div class="ct-sub" style="margin-top:8px">Indicatif d'après ${c.indicative.asks} annonces eBay en ligne : ${ctEur(c.indicative.value)} (prix médian des annonces ${ctEur(c.indicative.askMedian)}, corrigé de l'écart habituel entre annonce et vente). Ordre de grandeur seulement : ${window._ctIndicativeErr != null ? `en général juste à ${window._ctIndicativeErr} % près (bilan de la nuit)` : 'en général juste à 40-50 % près'}.</div>` : '';
   const src = ctImageFor(c.setId, c.number);
   const ov = document.createElement('div');
   ov.id = 'ctOverlay';
@@ -214,7 +214,7 @@ async function sheetLoadLiquidity(c) {
   const d = await fetch(`/api/prices/liquidity?name=${encodeURIComponent(c.name)}&number=${encodeURIComponent(c.number)}`, { credentials: 'include' }).then(r => r.json()).catch(() => ({}));
   const el = document.getElementById('sheetLiquidity');
   if (!el || _sheetCard !== c || !d.success) return;
-  const parts = [`${d.sales30} vente${d.sales30 > 1 ? 's' : ''} sur 30 j, ${d.sales90} sur 90 j`];
+  const parts = [`${d.sales30} vente${d.sales30 > 1 ? 's' : ''} sur 30 j, ${d.sales90} sur 90 j (toutes versions et gradées comprises)`];
   if (d.sellDays != null) parts.push(`une annonce suivie part en ${String(d.sellDays).replace('.', ',')} j en médiane (${d.sellDaysCount} annonce${d.sellDaysCount > 1 ? 's' : ''} vendue${d.sellDaysCount > 1 ? 's' : ''}, au moins ce délai)`);
   el.textContent = 'Liquidité : ' + parts.join(' · ');
 }
