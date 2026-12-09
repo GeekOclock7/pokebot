@@ -88,7 +88,7 @@ function renderRadarTab() {
       <div class="goal-form-field"><label>Nom</label><input type="text" id="rdLabel" placeholder="Ex: ETB Méga-Évolution"></div>
       <div class="goal-form-field" style="margin-top:12px"><label>Lien du produit</label><input type="text" id="rdUrl" placeholder="https://www.amazon.fr/dp/..."></div>
       <div class="vinted-form-row" style="margin-top:12px">
-        <div class="goal-form-field" style="margin:0"><label>Fréquence (sec) <span style="opacity:.4;font-size:11px">(mini 60)</span></label><input type="number" id="rdInterval" value="180" min="60" step="10"></div>
+        <div class="goal-form-field" style="margin:0"><label>Vérifier toutes les (minutes) <span style="opacity:.4;font-size:11px">(1 au moins)</span></label><input type="number" id="rdInterval" value="3" min="1" step="1"></div>
         <div class="goal-form-field" style="margin:0"><label>Salon Discord <span style="opacity:.4;font-size:11px">(opt.)</span></label><select id="rdChannel"><option value="">— Aucun —</option></select></div>
       </div>
       <button class="btn-primary" style="margin-top:14px" onclick="createRadarWatch()">+ Ajouter au radar</button>
@@ -159,7 +159,7 @@ function renderRadarWatchEdit(w) {
     <div class="vinted-watch-edit" onclick="event.stopPropagation()">
       <div class="goal-form-field"><label>Nom</label><input type="text" id="rdEditLabel${w.id}" value="${escHtml(w.label)}"></div>
       <div class="goal-form-field"><label>Lien</label><input type="text" id="rdEditUrl${w.id}" value="${escHtml(w.url)}"></div>
-      <div class="goal-form-field"><label>Fréquence (sec)</label><input type="number" id="rdEditInterval${w.id}" value="${w.check_interval_seconds || 180}" min="60" step="10"></div>
+      <div class="goal-form-field"><label>Vérifier toutes les (minutes)</label><input type="number" id="rdEditInterval${w.id}" value="${Math.max(1, Math.round((w.check_interval_seconds || 180) / 60))}" min="1" step="1"></div>
       <div class="goal-form-field"><label>Salon Discord</label><select id="rdEditChannel${w.id}"><option value="">— Aucun —</option></select></div>
       <div class="tracking-card-edit-actions">
         <button class="btn-ghost" onclick="toggleRadarEdit(${w.id})">Annuler</button>
@@ -177,7 +177,8 @@ function toggleRadarEdit(id) {
 async function createRadarWatch() {
   const label = document.getElementById('rdLabel')?.value.trim();
   const url = document.getElementById('rdUrl')?.value.trim();
-  const checkIntervalSeconds = document.getElementById('rdInterval')?.value;
+  // Saisie en minutes (9 déc. 2026), envoyée en secondes comme avant
+  const checkIntervalSeconds = Math.max(60, Math.round(parseFloat(document.getElementById('rdInterval')?.value || '3') * 60));
   const channelId = document.getElementById('rdChannel')?.value;
   const errEl = document.getElementById('rdError');
   errEl.textContent = '';
@@ -200,7 +201,7 @@ async function saveRadarWatchEdit(id) {
   if (!label || !url) { if (errEl) errEl.textContent = 'Nom et lien requis'; return; }
   const body = {
     label, url,
-    checkIntervalSeconds: document.getElementById(`rdEditInterval${id}`)?.value,
+    checkIntervalSeconds: Math.max(60, Math.round(parseFloat(document.getElementById(`rdEditInterval${id}`)?.value || '3') * 60)),
     channelId: document.getElementById(`rdEditChannel${id}`)?.value,
   };
   try {

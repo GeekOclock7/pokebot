@@ -78,11 +78,11 @@ async function ctLoadPrecision() {
   const el = document.getElementById('ctPrecision');
   if (!el || !d?.success || !d.at) return;
   const g = d.groups || {};
-  const part = (label, x) => x?.n ? `<div class="ct-acc-t"><span>${label}</span><b>écart médian ${x.medianErr} %</b><small>${x.n} ventes</small></div>` : '';
+  const part = (label, x) => x?.n ? `<div class="ct-acc-t"><span>${label}</span><b>juste à ${x.medianErr} % près</b><small>vérifié sur ${x.n} ventes</small></div>` : '';
   const merge = (...xs) => { const ok = xs.filter(x => x?.n); if (!ok.length) return null;
     const n = ok.reduce((a, x) => a + x.n, 0); return { n, medianErr: Math.round(ok.reduce((a, x) => a + x.medianErr * x.n, 0) / n) }; };
-  const parts = [part('5 ventes ou plus', merge(g.haute, g.moyenne, g.faible)), part('1 à 4 ventes', g.peu), part('indicatif', g.indicatif)].filter(Boolean);
-  el.innerHTML = parts.length ? `<div class="ct-acc-h">Justesse mesurée sur les ventes des 7 derniers jours (cote de la veille comparée au prix obtenu)</div><div class="ct-acc">${parts.join('')}</div>` : '';
+  const parts = [part('Cotes sur 5 ventes ou plus', merge(g.haute, g.moyenne, g.faible)), part('Cotes peu fiables (1 à 4 ventes)', g.peu), part('Prix indicatifs (annonces)', g.indicatif)].filter(Boolean);
+  el.innerHTML = parts.length ? `<div class="ct-acc-h" title="Pour chaque vente des 7 derniers jours, la cote de la veille est comparée au prix réellement obtenu. La moitié des cotes tombent plus près que ce pourcentage.">Justesse des cotes : en général, de combien la cote de la veille s'écarte du prix réellement obtenu (ventes des 7 derniers jours)</div><div class="ct-acc">${parts.join('')}</div>` : '';
 }
 
 function ctPickSet(id) {

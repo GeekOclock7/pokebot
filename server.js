@@ -1674,10 +1674,14 @@ setTimeout(async () => {
   }, 30000);
 }, 5000);
 // GET /api/prices/sets → séries du catalogue (plus récentes d'abord)
+const SET_NAME_FIXES = { 'Tempète Plasma': 'Tempête Plasma', 'Dragons Éxaltés': 'Dragons Exaltés', 'Rivaux Émergeants': 'Rivaux Émergents',
+  'Duels au Sommets': 'Duels au Sommet', 'Majesté Des Dragons': 'Majesté des Dragons' };
 app.get('/api/prices/sets', requireAdmin, async (req, res) => {
   try {
     const sets = await dbAll(`SELECT set_id AS id, set_name AS name, release_date AS releaseDate, COUNT(*) AS cards
                               FROM auto_series_cards GROUP BY set_id ORDER BY release_date DESC, set_name`);
+    // Coquilles du catalogue TCGdex corrigées à l'affichage seulement (les recherches gardent le nom d'origine)
+    for (const st of sets) st.name = SET_NAME_FIXES[st.name] || st.name;
     res.json({ success: true, sets });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });

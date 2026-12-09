@@ -23,8 +23,12 @@ async function loadDealsTab(force) {
   if (!d.success) { el.innerHTML = '<div class="no-res">Impossible de charger la liste</div>'; return; }
   _deals.data = d;
   renderDealsTab();
-  // Premier calcul lancé à l'instant : on repasse dans quelques secondes
-  if (d.computing && !force) setTimeout(() => { if (document.getElementById('dealsContent')?.offsetParent) loadDealsTab(true); }, 8000);
+  // Calcul en cours (1 à 2 min sur le Pi) : on repasse toutes les 10 s tant que l'onglet est ouvert,
+  // 3 min au plus (9 déc. 2026 : avant, un seul nouvel essai, puis la page restait sur « quelques secondes »)
+  if (d.computing || d.pending) {
+    _deals.polls = (_deals.polls || 0) + 1;
+    if (_deals.polls <= 18) setTimeout(() => { if (document.getElementById('dealsContent')?.offsetParent) loadDealsTab(true); }, 10000);
+  } else _deals.polls = 0;
 }
 function setDealsFilter(k, v) { _dealsF[k] = v; loadDealsTab(true); }
 
@@ -45,7 +49,7 @@ function renderDealsTab() {
     </div>
     <div class="ct-sub" style="margin:-4px 0 14px">Annonces eBay déjà suivies par le Pi, sous ${t.bin} % d'une cote fiable en achat immédiat, ou sous ${t.auction} % pour une enchère qui finit dans moins de ${t.auctionHours} h. Les gradées, lots, Jumbo et annonces étrangères sont écartés. La cote est un prix vendeur, sans les frais d'acheteur eBay.${when ? ' Calcul du ' + when + ', mis à jour toutes les 2 h.' : ''}</div>`;
   if (d.pending) { el.innerHTML = head + '<div class="no-res">Les cotes de la nuit ne sont pas encore calculées (environ 30 min après un redémarrage).</div>'; return; }
-  if (d.computing) { el.innerHTML = head + '<div class="no-res">Premier calcul en cours, quelques secondes…</div>'; return; }
+  if (d.computing) { el.innerHTML = head + '<div class="no-res">Calcul en cours sur le Pi (une à deux minutes). La liste s'affichera toute seule.</div>'; return; }
   const opt = (v, label, cur) => `<option value="${escHtml(v)}"${v === cur ? ' selected' : ''}>${escHtml(label)}</option>`;
   const filters = `<div class="deals-filters">
       <label>Prix mini <input type="number" min="0" step="1" inputmode="decimal" value="${escHtml(_dealsF.min)}" placeholder="0" onchange="setDealsFilter('min', this.value)"></label>

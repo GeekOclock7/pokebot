@@ -59,8 +59,10 @@
   #bddTable tr.bdd-row td:nth-child(5) button{display:inline-flex!important;min-width:44px;min-height:36px;align-items:center;justify-content:center;font-size:14px!important}
 
   /* 6. Fiche d'une carte (onglet Cotes) en plein écran */
-  .ct-overlay{padding:0!important;align-items:stretch;z-index:1000}
-  .ct-modal{max-width:none;min-height:100%;border-radius:0!important;border:0!important;padding:56px 16px calc(24px + env(safe-area-inset-bottom))!important}
+  /* 9 déc. 2026 : bloc (plus flex) : en flex, la fiche était étirée à la hauteur de l'écran et le bas
+     de son contenu débordait sur le fond transparent (page visible derrière, barre du bas par-dessus) */
+  .ct-overlay{padding:0!important;display:block!important;z-index:1000;background:var(--bg)!important}
+  .ct-modal{max-width:none;min-height:100%;height:auto;border-radius:0!important;border:0!important;padding:56px 16px calc(24px + env(safe-area-inset-bottom))!important}
   .ct-close{position:fixed!important;top:8px!important;right:8px!important;z-index:2;background:var(--surface)!important;border:1px solid var(--bd2)!important;border-radius:50%!important}
   .ct-modal table{font-size:13px}
 }
