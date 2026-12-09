@@ -6,6 +6,8 @@
 # 3. Télécharge le code (git pull), réinstalle les modules si package-lock.json a changé,
 #    vérifie le code (node --check) ; en cas d'erreur, revient à la version d'avant.
 # 4. Redémarre PokéBot si nécessaire (pas besoin quand seuls public/ ou la doc changent).
+# 5. Vérifie que le site marche vraiment (deploy/verifier-site.js : pages, fichiers servis
+#    par Cloudflare, fiche carte) ; alerte Discord en cas de problème.
 # Les données (.env, prices.db, tracking.json…) ne sont jamais touchées : elles ne sont pas sur GitHub.
 set -euo pipefail
 
@@ -74,17 +76,35 @@ if ! git diff --quiet "$AVANT" "$APRES" -- deploy/pokebot.service deploy/pokebot
 fi
 echo "Retour arrière si besoin : git -C ~/pokemon-bot reset --hard $(git rev-parse --short "$AVANT") && sudo systemctl restart pokebot"
 
+# Vérification du site par le service pokebot-verif (installé ici la première fois).
+# Après un redémarrage, ce service est déjà lancé par systemd : on attend simplement sa fin.
+verifier() {
+  if [ ! -f /etc/systemd/system/pokebot-verif.service ]; then
+    echo "🔧 Installation de la vérification automatique du site (une seule fois)…"
+    bash "$APP_DIR/deploy/installer-verification.sh" || echo "⚠️  Installation ratée : node deploy/verifier-site.js pour vérifier à la main."
+    return 0
+  fi
+  echo "🔎 Vérification du site (jusqu'à 4 min sur un Pi 3)…"
+  if sudo systemctl start pokebot-verif.service; then
+    sudo journalctl -u pokebot-verif --since "$1" --no-pager -o cat | grep -E '✅|⚠️' || true
+  else
+    sudo journalctl -u pokebot-verif --since "$1" --no-pager -o cat | grep -vE '^🔎' || true
+    echo "❌ Problème détecté (détails ci-dessus ; la ligne « Alerte envoyée sur Discord » dit si le message est parti). Retour arrière possible : voir la ligne « Retour arrière » plus haut."
+  fi
+}
+
 # Redémarrage seulement si autre chose que public/ ou la doc a changé
 if [ -z "$(git diff --name-only "$AVANT" "$APRES" | grep -vE '^(public/|docs/)|\.md$' || true)" ]; then
   echo "✅ Seuls des fichiers du site (public/) ou de la doc ont changé : pas besoin de redémarrer. Recharge la page (Ctrl+F5)."
+  verifier "$(date '+%Y-%m-%d %H:%M:%S')"
   exit 0
 fi
 read -r -p "Redémarrer PokéBot maintenant ? [o/N] " rep
 if [[ "$rep" =~ ^[oOyY] ]]; then
+  DEPUIS="$(date '+%Y-%m-%d %H:%M:%S')"
   sudo systemctl restart pokebot
   echo "⏳ Démarrage (jusqu'à 2 min sur un Pi 3)…"
-  for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:3333 && break; sleep 2; done
-  curl -s -o /dev/null -w "Site local : %{http_code}\n" http://localhost:3333 || echo "⚠️  Le site ne répond pas encore : journalctl -u pokebot -n 50"
+  verifier "$DEPUIS"
 else
   echo "À faire quand tu veux : sudo systemctl restart pokebot"
 fi
