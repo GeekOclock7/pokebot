@@ -90,7 +90,7 @@ async function detectSerieFromAPI(cardName, numStr) {
     const data = await res.json();
 
     if (!data.data || data.data.length === 0) {
-      info.textContent = '⚠ Non trouvé via API — choisir manuellement';
+      info.textContent = 'Série non trouvée : choisis-la dans les filtres si besoin';
       info.style.color = 'var(--fire2)';
       detected.textContent = '—'; detected.style.color = 'var(--t3)';
       return;
@@ -123,7 +123,7 @@ async function detectSerieFromAPI(cardName, numStr) {
       ).join('');
     }
   } catch (err) {
-    info.textContent = '⚠ API indisponible — choisir manuellement';
+    info.textContent = 'Série non trouvée : choisis-la dans les filtres si besoin';
     info.style.color = 'var(--fire2)';
   }
 }

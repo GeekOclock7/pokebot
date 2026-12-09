@@ -1890,6 +1890,18 @@ app.get('/api/detect-serie', requireAuth, rateLimit, async (req, res) => {
   const { name, number } = req.query;
   if (typeof name !== 'string' || !name || name.length > 200 || (number !== undefined && (typeof number !== 'string' || number.length > 30))) return res.status(400).json({ error: 'name requis' });
 
+  // 9 déc. 2026 : d'abord le catalogue FRANÇAIS du Pi (TCGdex, ~20 000 cartes). Avant, seule la base
+  // anglaise pokemontcg.io était interrogée, avec le nom français : « Dracaufeu ex 125/197 » n'était
+  // jamais trouvé (« Non trouvé via API »), et l'appel finissait parfois en erreur.
+  try {
+    const cards = await findCatalogCards(`${name} ${number || ''}`.trim());
+    const words = normName(name).split(' ').filter(Boolean);
+    const exact = cards.filter(c => { const n = normName(c.card_name).split(' '); return words.every(w => n.includes(w)); });
+    const list = (exact.length ? exact : cards).slice(0, 20);
+    if (list.length) return res.json({ data: list.map(c => ({ id: `${c.set_id}-${c.card_number}`, name: c.card_name, number: c.card_number,
+      set: { id: c.set_id, name: c.set_name, releaseDate: c.release_date } })), source: 'catalogue' });
+  } catch (e) { console.error('détection de série (catalogue):', e.message); }
+
   try {
     // Normaliser le nom
     const apiName = name
@@ -1919,7 +1931,8 @@ app.get('/api/detect-serie', requireAuth, rateLimit, async (req, res) => {
 
     res.json(response.data);
   } catch (err) {
-    res.json({ data: [], error: publicError(err) });
+    console.error('détection de série (pokemontcg.io):', err.message);
+    res.json({ data: [] }); // pas trouvé : le choix manuel reste possible, sans « Erreur interne »
   }
 });
 
