@@ -75,6 +75,8 @@ bash ~/pokemon-bot/deploy/mettre-a-jour.sh
 
 Il montre les nouveautés, télécharge, vérifie le code (et revient en arrière tout seul en cas d'erreur), puis propose de redémarrer si besoin. Les réglages propres au Pi (ID Discord, mots de passe, clés eBay) restent dans `.env`, jamais sur GitHub.
 
+**Vérification automatique du site** : après chaque démarrage de PokéBot (mise à jour, bouton Redémarrer, redémarrage du Pi à 4h30, relance après un plantage), le Pi contrôle tout seul que le site marche : il répond, chaque fichier JS/CSS servi en local **et par Cloudflare** est bien la dernière version, et les fonctions dont la fiche d'une carte a besoin sont présentes. En cas de problème, message dans le salon Discord du lien public. Installé tout seul à la première mise à jour (ou `bash ~/pokemon-bot/deploy/installer-verification.sh`). Le relancer à la main : `node ~/pokemon-bot/deploy/verifier-site.js`. L'adresse publique contrôlée est `SITE_PUBLIC_URL` dans `.env`.
+
 ## Au quotidien
 
 - Le site et le tunnel démarrent tout seuls quand le Pi s'allume.
