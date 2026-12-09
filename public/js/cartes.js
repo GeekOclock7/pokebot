@@ -922,11 +922,12 @@ function trCoteStrip(s, ind) {
   const src = s.sources || {};
   const extra = [src.vinted ? `${src.vinted} Vinted` : '', src.ebaypi ? `${src.ebaypi} eBay relevée${src.ebaypi > 1 ? 's' : ''} par le Pi` : ''].filter(Boolean).join(', ');
   const sub = [extra ? `dont ${extra}` : '', s.enough ? '' : 'pas assez de ventes'].filter(Boolean).join(' · ');
-  const trend = t => t == null ? '<span class="c90-nil">—</span>' : `<span style="color:${t > 0 ? 'var(--green)' : t < 0 ? 'var(--red)' : 'var(--t2)'}">${t > 0 ? '+' : ''}${t}%</span>`;
+  // 9 déc. 2026 : écriture française (« −12,8 % »), comme à l'Accueil
+  const trend = t => t == null ? '<span class="c90-nil">—</span>' : `<span style="color:${t > 0 ? 'var(--green)' : t < 0 ? 'var(--red)' : 'var(--t2)'}">${t > 0 ? '+' : t < 0 ? '−' : ''}${String(Math.abs(t)).replace('.', ',')} %</span>`;
   const cell = (k, v) => `<div class="tr-c90-c"><span>${k}</span>${v}</div>`;
   return `<div class="tr-c90">
-    <div class="tr-c90-lab">Cote 90 j<small>Near Mint / Mint / Excellent${sub ? ' · ' + sub : ''}</small></div>
-    ${cell('Min', fmtEur(s.min))}${cell('Méd.', `<b>${fmtEur(s.median)}</b>`)}${cell('Max', fmtEur(s.max))}
+    <div class="tr-c90-lab">Détail des ventes sur 90 j<small>Near Mint / Mint / Excellent${sub ? ' · ' + sub : ''} · la cote retenue est celle en vert, sur la période récente qui a assez de ventes</small></div>
+    ${cell('Min', fmtEur(s.min))}${cell('Méd. 90 j', fmtEur(s.median))}${cell('Max', fmtEur(s.max))}
     ${cell('Ventes', s.count)}${cell('7 j', trend(s.trend7))}${cell('30 j', trend(s.trend30))}
   </div>`;
 }
@@ -958,7 +959,7 @@ function renderTrackingCard(item, stats) {
     </div>
     ${item.cote?.estimate?.count ? `
     <div class="tracking-card-stats" title="Estimation = prix du milieu des ventes réelles de la période la plus récente qui en a assez (3 j si au moins 8 ventes, sinon 7, 14, 30 ou 90 j)">
-      <div class="tracking-stat"><div class="tracking-stat-val" style="color:var(--green)">${fmtEur(item.cote.estimate.median)}</div><div class="tracking-stat-lbl">Estim. ${item.cote.estimate.days} j</div></div>
+      <div class="tracking-stat"><div class="tracking-stat-val" style="color:var(--green)">${fmtEur(item.cote.estimate.median)}</div><div class="tracking-stat-lbl">Cote · ventes ${item.cote.estimate.days} j</div></div>
       <div class="tracking-stat"><div class="tracking-stat-val">${Number(item.cote.estimate.min).toFixed(0)}–${Number(item.cote.estimate.max).toFixed(0)} €</div><div class="tracking-stat-lbl">Fourchette</div></div>
       <div class="tracking-stat"><div class="tracking-stat-val">${item.cote.estimate.count}</div><div class="tracking-stat-lbl">Ventes${lowSalesHtml(item.cote.estimate) ? `<br>${lowSalesHtml(item.cote.estimate)}` : ''}</div></div>
       <div class="tracking-stat"><div class="tracking-stat-val" style="font-size:12px;color:${CONFIDENCE_COLOR[item.cote.estimate.confidence?.level] || 'var(--t2)'}">${item.cote.estimate.confidence?.level || '—'}</div><div class="tracking-stat-lbl">Confiance</div></div>

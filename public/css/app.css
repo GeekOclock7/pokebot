@@ -1260,6 +1260,7 @@ details.tracking-add-form[open]>summary::before{content:'−'}
 .ct-listing-title a{color:var(--t1);text-decoration:none}
 .ct-listing-title a:hover{text-decoration:underline}
 .ct-listing-price{font-size:13px;color:var(--t1);white-space:nowrap}
+.deal-right{display:flex;flex-direction:column;align-items:flex-end;gap:2px;white-space:nowrap}
 @media (max-width:640px){.ct-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-toolbar #ctSet,.ct-toolbar #ctFilter{flex:1 1 100%;max-width:none}.ct-modal-head{flex-direction:column}.ct-modal-head img{width:130px}.ct-table th:nth-child(3),.ct-table td:nth-child(3){display:none}}
 
 /* ── Lisibilité, étape 1 (4 déc. 2026) ──
@@ -1375,6 +1376,8 @@ body[data-role="user"] .anal-seg,body[data-role="guest"] .anal-seg{display:none}
 .acc-click:hover{border-color:var(--bd2);background:var(--hvr)}
 .acc-click:focus-visible{outline:2px solid var(--ice2);outline-offset:2px}
 .acc-bad{border-color:color-mix(in srgb,var(--red) 45%,var(--bd))}
+.acc-warn{border-color:color-mix(in srgb,var(--orange,#e08a1e) 55%,var(--bd))}
+.acc-warn .acc-v{color:var(--orange,#e08a1e)}
 .acc-wide{grid-column:span 2}
 .acc-k{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--t2);margin-bottom:4px}
 .acc-v{font-size:28px;font-weight:700;line-height:1.15;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
@@ -1508,3 +1511,5 @@ body[data-role="user"] .anal-seg,body[data-role="guest"] .anal-seg{display:none}
 /* 9 déc. 2026 : barre d'Analyse seulement dans l'onglet Analyser (avant : en haut de Cotes, Marché,
    Calculateur… et un tiers de l'écran sur téléphone). La recherche de l'en-tête reste partout. */
 body[data-sec="prix"][data-ptab]:not([data-ptab="analyse"]):not([data-ptab="main"]) .search-panel{display:none}
+.deals-help summary{cursor:pointer;color:var(--t2)}
+.deals-help[open] summary{margin-bottom:6px}

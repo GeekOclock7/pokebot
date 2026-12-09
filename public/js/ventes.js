@@ -16,7 +16,7 @@ function renderVentesTab() {
   if (!el) return;
   el.innerHTML = `
     <div class="goals-header">
-      <h2 class="goals-title">Vinted</h2>
+      <h2 class="goals-title">Outils Vinted</h2>
       <button class="btn-ghost" onclick="loadVentesTab()">⟳ Actualiser</button>
     </div>
     <div class="vinted-form">

@@ -56,7 +56,7 @@ function detectGrade(title) {
   if (ca) return { grader: 'Collect Aura', grade: ca[1].replace(',', '.') };
   const g = t.match(new RegExp(`\\b(${GRADER_RE})(?![a-z])`, 'i'));
   if (g) return { grader: graderName(g[1]), grade: null };
-  if (/\b(grad[ée]e?s?|graded|slab|slabb?[ée]e?)\b/i.test(t)) return { grader: 'Autre', grade: null };
+  if (/\b(grad[ée]e?s?|graded|grading|slab|slabb?[ée]e?|gem\s*mint\s*10)\b/i.test(t) || /grading\b/i.test(t)) return { grader: 'Autre', grade: null };
   // « pop 189 », « population », « pop report », « note 10 », « 10/10 », « 9.5 » (20 oct. 2026)
   if (/\b(pop(ulation)?[\s:]*\d+|pop\s*report|note\s*(10|[1-9]([.,]5)?)\b|10\s*\/\s*10)\b/i.test(t)
       || /(^|\s)9[.,]5(\s|$)/.test(t)) return { grader: 'Autre', grade: null };
@@ -164,11 +164,37 @@ function firstNameWord(name) {
   const words = normName(name).split(' ').filter(Boolean);
   return words.find(w => !NAME_PREFIX_WORDS.has(w)) || words[0] || '';
 }
-function sameCard(rowName, rowNumber, cardName, cardNumber) {
+// 9 déc. 2026 : promos au numéro sans total (Wizards Black Star « 5 », Promo Nintendo « 30 »).
+// Un numéro sans « / » fait seulement de chiffres = une carte sans total : une vente « 5/82 » ou
+// « 26/83 » est une AUTRE carte (Dracolosse obscur 5/82 cotait le Dracolosse promo n° 5). Et entre
+// deux numéros sans total, le nom doit être le même (« Pikachu » ≠ « Pikachu volant »).
+// Sens inverse : une vente rangée sous un numéro sans total ne compte pour une carte « n/total »
+// que si son titre n'est pas celui d'une promo et ne porte pas un autre total.
+const PROMO_TITLE_RE = /\b(promo|black\s?star|wizards?\s+promo|nintendo\s+promo)\b/i;
+function titleTotalFor(title, num) {
+  const re = /(?:^|[^a-z0-9])([a-z]*\d+[a-z]?)\s*\/\s*([a-z]*\d+)/gi;
+  let m;
+  while ((m = re.exec(String(title || '')))) {
+    if (m[1].toLowerCase().replace(/^0+(?=\d)/, '') === num) return m[2].toLowerCase().replace(/^0+(?=\d)/, '');
+  }
+  return null;
+}
+function sameCard(rowName, rowNumber, cardName, cardNumber, rowTitle) {
   const a = splitNumber(rowNumber), b = splitNumber(cardNumber);
   if (b.num) {
     if (a.num !== b.num) return false;
     if (a.total && b.total && a.total !== b.total) return false;
+    if (!b.total && /^\d+$/.test(b.num)) {
+      if (a.total) return false;
+      if (normName(rowName) !== normName(cardName)) return false;
+      if (rowTitle && titleTotalFor(rowTitle, b.num)) return false;
+      return true;
+    }
+    if (!a.total && b.total && /^\d+$/.test(a.num) && rowTitle) {
+      if (PROMO_TITLE_RE.test(rowTitle)) return false;
+      const t = titleTotalFor(rowTitle, b.num);
+      if (t && t !== b.total) return false;
+    }
     // 5 déc. 2026 : même numéro et même total mais écrit « 6 » d'un côté et « 006 » de l'autre,
     // avec des noms différents = deux séries différentes de même total (Dracaufeu 6/165 Expédition
     // ≠ Dracaufeu ex 006/165 de 151). Le même nom (« Dracaufeu ex 6/165 » tapé à la main) reste groupé.
@@ -190,10 +216,10 @@ function sameCardMatcher(cards) {
     if (num) { if (!byNum.has(num)) byNum.set(num, []); byNum.get(num).push(c); }
     else names.add(normName(c.name));
   }
-  return (rowName, rowNumber) => {
+  return (rowName, rowNumber, rowTitle) => {
     if (names.size && names.has(normName(rowName))) return true;
     const list = byNum.get(splitNumber(rowNumber).num);
-    return !!list && list.some(c => sameCard(rowName, rowNumber, c.name, c.number));
+    return !!list && list.some(c => sameCard(rowName, rowNumber, c.name, c.number, rowTitle));
   };
 }
 
@@ -237,7 +263,10 @@ function sellerPrice(price, source) {
 // annonces pour des lots — 130 sur 200 écartées, ventes du Set de Base hors de la cote)
 const LOT_RE = /\b(lots?|bundle|x\s?[2-9]|[2-9]\s?x|[2-9]\s?(cartes|cards|exemplaires)|set\s+de(?!\s+base)|collection\s+de)\b/i;
 const FAKE_RE = /\b(proxy|fake|custom|r[ée]plique|replica|fan\s?art|orica|contrefa[cç]on)\b/i;
-const isUsableSale = title => !LOT_RE.test(title || '') && !FAKE_RE.test(title || '');
+// 9 déc. 2026 : « 2 DRACAUFEU EX Promo SVP161 + SVP196 » (deux cartes) : un nombre 2-9 en tête de titre
+// suivi d'un « + » plus loin, ou deux numéros reliés par « + »
+const PLUS_LOT_RE = /^\s*[2-9]\s+[^\d].*\+|(^|[^a-z0-9])[a-z]*\d+(\/\d+)?\s*\+\s*([a-z]{2,}\d{2,}|\d+\s*\/\s*\d+)/i;
+const isUsableSale = title => !LOT_RE.test(title || '') && !FAKE_RE.test(title || '') && !PLUS_LOT_RE.test(title || '');
 
 // Prix aberrants : écart à la médiane > 3 « écarts médians » (MAD), avec une marge d'au
 // moins 35 % pour ne pas couper les variations normales (méthode robuste, insensible
@@ -324,7 +353,7 @@ function salesBySegment(soldRows, cardName, cardNumber, opts = {}) {
   const bySegment = {};
   const items = [];
   for (const r of soldRows) {
-    if (!r.price || r.price <= 0 || !sameCard(r.card_name, r.card_number, cardName, cardNumber)) continue;
+    if (!r.price || r.price <= 0 || !sameCard(r.card_name, r.card_number, cardName, cardNumber, r.title)) continue;
     if (!r.manual && !isUsableSale(r.title)) continue; // inclusion manuelle : gardée même si le titre ressemble à un lot
     const at = parseSoldDate(r.sold_date, r.created_at);
     if (at == null) continue;

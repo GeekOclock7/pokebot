@@ -38,7 +38,7 @@ async function loadCotesTab() {
     if (!_ct.sets.some(s => s.id === _ct.setId)) _ct.setId = _ct.sets[0].id;
   }
   renderCotesShell();
-  if (_ct.mode === 'search' && _ct.query) ctSearchAll(_ct.query); else ctLoadSet(_ct.setId);
+  if (_ct.mode === 'search' && _ct.query) ctSearchAll(_ct.query, _ct.numFilter); else ctLoadSet(_ct.setId);
 }
 
 function renderCotesShell() {
@@ -78,6 +78,7 @@ async function ctLoadPrecision() {
   const el = document.getElementById('ctPrecision');
   if (!el || !d?.success || !d.at) return;
   const g = d.groups || {};
+  window._ctIndicativeErr = g.indicatif?.n ? g.indicatif.medianErr : null; // repris par la fiche (même chiffre partout)
   const part = (label, x) => x?.n ? `<div class="ct-acc-t"><span>${label}</span><b>juste à ${x.medianErr} % près</b><small>vérifié sur ${x.n} ventes</small></div>` : '';
   const merge = (...xs) => { const ok = xs.filter(x => x?.n); if (!ok.length) return null;
     const n = ok.reduce((a, x) => a + x.n, 0); return { n, medianErr: Math.round(ok.reduce((a, x) => a + x.medianErr * x.n, 0) / n) }; };
@@ -123,9 +124,9 @@ async function ctLoadSet(setId) {
   ctLoadImages([setId]);
 }
 
-async function ctSearchAll(q) {
+async function ctSearchAll(q, num = '') {
   if (!q || q.length < 2) return;
-  _ct.mode = 'search'; _ct.query = q; _ct.filter = '';
+  _ct.mode = 'search'; _ct.query = q; _ct.filter = ''; _ct.numFilter = num || '';
   const f = document.getElementById('ctFilter'); if (f) f.value = '';
   ctUpdateSearchHint();
   const grid = document.getElementById('ctGrid');
@@ -170,6 +171,11 @@ function ctImageFor(setId, number) {
 function ctVisibleCards() {
   const q = _ct.filter.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   let list = _ct.cards.map((c, i) => ({ ...c, _i: i }));
+  // Recherche de l'en-tête avec un numéro (« ronflex 143 ») : seulement les cartes de ce numéro
+  if (_ct.mode === 'search' && _ct.numFilter) {
+    const nk = x => String(x || '').toLowerCase().split('/')[0].trim().replace(/^([a-z]*)0+(?=\d)/, '$1');
+    list = list.filter(c => nk(c.number) === nk(_ct.numFilter));
+  }
   if (_ct.mode === 'set' && q) list = list.filter(c => (c.name + ' ' + c.number).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q));
   if (_ct.onlyPriced) list = list.filter(c => ctShown(c) || Object.keys(c.variants || {}).length);
   const p = c => ctShown(c)?.value ?? -1;
