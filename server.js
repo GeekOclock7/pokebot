@@ -1591,7 +1591,7 @@ async function refreshAllCardCotes() {
     }
     // Cartes sorties du catalogue : retirées de la table
     await dbRun('DELETE FROM card_cotes WHERE updated_at < ?', [t0]);
-    _cardCotesFullAt = Date.now();
+    _cardCotesFullAt = Date.now(); _allCotesCache = null; // cotes neuves : relues au prochain besoin
     setTimeout(() => refreshEbayDeals(), 60000);   // bonnes affaires eBay sur les cotes du jour
     setTimeout(() => refreshCoteWatches().catch(e => console.error('alertes Vinted / cote:', e.message)), 90000);
     _market = null;
@@ -1657,9 +1657,24 @@ async function cardCotesFor(cards) {
   return out;
 }
 // Toute la table (cotes à vérifier, bonnes affaires, marché) : [{ card, data }]
+// 9 déc. 2026 : lue sur la connexion de fond (la connexion principale reste libre pour les pages :
+// Objectifs et Stock restaient sur « Chargement… » pendant les gros calculs), découpée en paquets,
+// et gardée 5 min : Cotes à vérifier, Sous la cote et Marché la relisaient chacun en entier.
+let _allCotesCache = null, _allCotesPending = null;
 async function allCardCotes() {
-  const rows = await dbAll(`SELECT c.card_key, c.data FROM card_cotes c`);
-  return rows.map(r => JSON.parse(r.data));
+  if (_allCotesCache && Date.now() - _allCotesCache.at < 5 * 60_000) return _allCotesCache.list;
+  if (_allCotesPending) return _allCotesPending;
+  _allCotesPending = (async () => {
+    const rows = await dbBgAll(`SELECT data FROM card_cotes`);
+    const list = new Array(rows.length);
+    for (let i = 0; i < rows.length; i++) {
+      if (i % 500 === 0) await yieldLoop();
+      list[i] = JSON.parse(rows[i].data);
+    }
+    _allCotesCache = { at: Date.now(), list };
+    return list;
+  })().finally(() => { _allCotesPending = null; });
+  return _allCotesPending;
 }
 setTimeout(async () => {
   // Après un redémarrage (4h30) : la table de la veille reste valable ; calcul complet ~30 min après
@@ -1674,6 +1689,7 @@ setTimeout(async () => {
   }, 30000);
 }, 5000);
 // GET /api/prices/sets → séries du catalogue (plus récentes d'abord)
+let _setCoverage = null;
 const SET_NAME_FIXES = { 'Tempète Plasma': 'Tempête Plasma', 'Dragons Éxaltés': 'Dragons Exaltés', 'Rivaux Émergeants': 'Rivaux Émergents',
   'Duels au Sommets': 'Duels au Sommet', 'Majesté Des Dragons': 'Majesté des Dragons' };
 app.get('/api/prices/sets', requireAdmin, async (req, res) => {
@@ -1682,6 +1698,13 @@ app.get('/api/prices/sets', requireAdmin, async (req, res) => {
                               FROM auto_series_cards GROUP BY set_id ORDER BY release_date DESC, set_name`);
     // Coquilles du catalogue TCGdex corrigées à l'affichage seulement (les recherches gardent le nom d'origine)
     for (const st of sets) st.name = SET_NAME_FIXES[st.name] || st.name;
+    // Couverture (9 déc. 2026) : nombre de cartes de chaque série avec une cote sur ventes (cotes calculées
+    // d'avance), gardé 10 min
+    if (!_setCoverage || Date.now() - _setCoverage.at > 10 * 60_000) {
+      const rows = await dbAll(`SELECT set_id, SUM(json_extract(data, '$.price') IS NOT NULL) AS priced FROM card_cotes GROUP BY set_id`).catch(() => []);
+      _setCoverage = { at: Date.now(), map: new Map(rows.map(r => [r.set_id, r.priced || 0])) };
+    }
+    for (const st of sets) st.priced = _setCoverage.map.get(st.id) ?? null;
     res.json({ success: true, sets });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
@@ -1841,7 +1864,9 @@ app.get('/api/history-cards/listings', requireAdmin, async (req, res) => {
                                      first_seen, last_seen, status, sold_at, reject_reason, condition
                               FROM tracked_listings WHERE status != 'expired'${num ? ` AND lower(ltrim(trim(substr(card_number, 1, instr(card_number || '/', '/') - 1)), '0')) = ?` : ''}
                               ORDER BY last_seen DESC`, num ? [num] : []);
-    res.json({ success: true, listings: rows.filter(r => sameCard(r.card_name, r.card_number, name, number)).slice(0, 300) });
+    // Carte française : annonces écrites dans une autre langue masquées (« Moltres … Japonaise »)
+    const fr = await frenchOnlyFor(name, number).catch(() => false);
+    res.json({ success: true, listings: rows.filter(r => sameCard(r.card_name, r.card_number, name, number) && !(fr && isForeignTitle(r.title))).slice(0, 300) });
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
 
@@ -2264,6 +2289,9 @@ async function checkVintedItemLight(url) {
   return 'available';
 }
 
+const STRONG_FR_RE = /\b(fran[çc]aise?|fran[çc]ais|vf|french|fr)\b/i;
+const FOREIGN_LANG_RE = /\b(japonaise?|japan(ese)?|jap|jpn|jp|anglaise?|english|italien(ne)?|italian|allemande?|german|deutsch|espagnole?|spanish|cor[ée]enne?|korean|chinoise?|chinese|portugaise?|portuguese)\b/i;
+const isForeignTitle = title => FOREIGN_LANG_RE.test(title || '') && !STRONG_FR_RE.test(title || '');
 function filterByLang(items, cardLang, getTitleFn, extraExclusions = []) {
   if (!cardLang || !LANG_KEYWORDS[cardLang]) return items;
   const wantedKws = LANG_KEYWORDS[cardLang];
@@ -2283,6 +2311,9 @@ function filterByLang(items, cardLang, getTitleFn, extraExclusions = []) {
     // Exclusions de set prioritaires (ex: "white flare" = carte EN) — avant tout autre check
     if (extraExcl.length && extraExcl.some(kw => title.includes(kw))) return false;
     if (cardLang === 'FR' && NOT_FR_PATTERNS.some(re => re.test(title))) return false;
+    // 9 déc. 2026 : langue étrangère écrite en toutes lettres (« Carte Pokemon Japonaise ») sans mention
+    // claire du français : exclue. Avant, « carte pokemon » suffisait à la faire passer pour française.
+    if (cardLang === 'FR' && isForeignTitle(title)) return false;
     // Si le titre mentionne explicitement la bonne langue → OK
     if (wantedKws.some(kw => title.includes(kw))) return true;
     // Si le titre mentionne explicitement une autre langue → exclu
@@ -3854,6 +3885,28 @@ setTimeout(async () => {
     console.log(`✅ Repassage des noms : ${nSales} vente(s) retirée(s) de la cote sur ${sales.length}, ${nList} annonce(s) écartée(s) sur ${listings.length}`);
   } catch (e) { console.error('repassage des noms:', e.message); }
 }, 9 * 60000);
+
+// Repassage UNIQUE (9 déc. 2026) : annonces eBay en cours de cartes du catalogue FR dont le titre dit
+// clairement une autre langue (« Carte Pokemon Japonaise ») : écartées du suivi, de l'indicatif et des
+// bonnes affaires. Les cartes hors catalogue (jamais sorties en FR) ne sont pas touchées.
+const FOREIGN_CLEAN_FLAG = path.join(__dirname, '.langue-etrangere-20261209');
+setTimeout(async () => {
+  if (fs.existsSync(FOREIGN_CLEAN_FLAG)) return;
+  try {
+    const rows = await dbBgAll(`SELECT t.id, t.title FROM tracked_listings t
+                                JOIN auto_series_cards c ON c.card_name = t.card_name AND c.card_number = t.card_number
+                                WHERE t.status = 'active' AND (t.manual IS NULL OR t.manual = 0)`);
+    let n = 0;
+    for (let i = 0; i < rows.length; i++) {
+      if (i % 500 === 0) await yieldLoop();
+      if (!isForeignTitle(` ${String(rows[i].title || '').toLowerCase()} `)) continue;
+      await dbRun("UPDATE tracked_listings SET status = 'rejected', reject_reason = ? WHERE id = ?", ['langue étrangère', rows[i].id]);
+      n++;
+    }
+    fs.writeFileSync(FOREIGN_CLEAN_FLAG, new Date().toISOString());
+    console.log(`✅ Annonces en langue étrangère : ${n} écartée(s) sur ${rows.length} annonces en cours`);
+  } catch (e) { console.error('repassage langue étrangère:', e.message); }
+}, 11 * 60000);
 
 // "🟢 Bonne affaire — 72 % de la médiane eBay 90 j (58,14 €, 8 ventes)"
 function formatVerdictLine(v) {
