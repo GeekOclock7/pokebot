@@ -3401,10 +3401,13 @@ const _htmlDecode = s => String(s || '')
   .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
 const _tagAttr = (tag, name) => { const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`)); return m ? _htmlDecode(m[1]) : null; };
 function parseVintedSearchHtml(html) {
-  const imgs = new Map();
+  // 9 déc. 2026 : Vinted a retiré l'attribut title du lien de l'annonce ; le texte « Nom, marque: …,
+  // état: …, 12.00 €, 13.40 € » n'est plus que dans le alt de la photo. Sans lui, toutes les annonces
+  // lues avaient un titre vide : « 0 de la carte » sur chaque recherche (journal du Pi, 07-09/12).
+  const imgs = new Map(), alts = new Map();
   for (const tag of html.match(/<img\b[^>]*data-testid="product-item-id-\d+--image--img"[^>]*>/g) || []) {
     const id = (tag.match(/product-item-id-(\d+)--image--img/) || [])[1];
-    if (id && !imgs.has(id)) imgs.set(id, _tagAttr(tag, 'src'));
+    if (id && !imgs.has(id)) { imgs.set(id, _tagAttr(tag, 'src')); alts.set(id, _tagAttr(tag, 'alt') || ''); }
   }
   const seen = new Set(), items = [];
   for (const tag of html.match(/<a\b[^>]*data-testid="product-item-id-\d+--overlay-link"[^>]*>/g) || []) {
@@ -3413,7 +3416,7 @@ function parseVintedSearchHtml(html) {
     seen.add(id);
     let href = _tagAttr(tag, 'href') || `/items/${id}`;
     if (href.startsWith('/')) href = 'https://www.vinted.fr' + href;
-    items.push({ id, url: href.split('?')[0], title: _tagAttr(tag, 'title') || '', image: imgs.get(id) || null });
+    items.push({ id, url: href.split('?')[0], title: _tagAttr(tag, 'title') || alts.get(id) || '', image: imgs.get(id) || null });
   }
   return items;
 }
@@ -3459,7 +3462,7 @@ async function scrapeVintedSearchBrowser(url) {
         const id = idMatch ? idMatch[1] : null;
         if (!id) return null;
         const imgEl = document.querySelector(`[data-testid="product-item-id-${id}--image--img"]`);
-        return { id, url: a.href.split('?')[0], title: a.getAttribute('title') || '', image: imgEl ? imgEl.src : null };
+        return { id, url: a.href.split('?')[0], title: a.getAttribute('title') || (imgEl && imgEl.getAttribute('alt')) || '', image: imgEl ? imgEl.src : null };
       }).filter(Boolean);
     });
     if (!items.length) {
@@ -5260,10 +5263,10 @@ async function postNewPublicLink() {
 setInterval(postNewPublicLink, 60 * 1000);
 
 // Relevé Vinted des cartes suivies/analysées (choix du user, 12 oct. 2026) : sans alerte
-// Discord, juste pour l'historique de ventes. UNE recherche toutes les 8 min au plus,
+// Discord, juste pour l'historique de ventes. UNE recherche toutes les 5 min au plus,
 // chaque carte au plus une fois par 24 h, jamais pendant un autre travail Chromium.
 // Les cartes qui ont une alerte Vinted sont déjà lues par checkVintedWatches().
-const VINTED_SCAN_EVERY_MS = 8 * 60000;
+const VINTED_SCAN_EVERY_MS = 5 * 60000; // 9 déc. 2026 : 8 → 5 min (tournée de tout le catalogue, voir plus bas)
 const VINTED_CARD_RESCAN_MS = 12 * 3600000;
 const _vintedCardLastScan = new Map(); // "nom|numéro" -> date du dernier relevé
 let _vintedCardScanning = false;
@@ -5278,7 +5281,7 @@ async function scanNextVintedCard() {
       .map(c => ({ ...c, key: `${normalizeForMatch(c.name)}|${c.number}` }))
       .filter(c => !watched.has(c.key) && now - (_vintedCardLastScan.get(c.key) || 0) > VINTED_CARD_RESCAN_MS)
       .sort((a, b) => (_vintedCardLastScan.get(a.key) || 0) - (_vintedCardLastScan.get(b.key) || 0))[0];
-    if (!c) { await scanNextVintedSeries(); return; }
+    if (!c) { if (!(await scanNextVintedSeries())) await scanNextVintedCatalogCard(); return; }
     _vintedCardLastScan.set(c.key, now);
     const query = c.number ? `${c.name} ${queryNumber(c.number)}` : c.name;
     const items = await withTimeout(scrapeVintedSearch(query), 120000, 'relevé Vinted');
@@ -5303,16 +5306,16 @@ const VINTED_SERIES_OLD_MS = 7 * 86400000;
 const VINTED_MAX_ACTIVE = 4000;
 db.run(`ALTER TABLE auto_series_sets ADD COLUMN last_vinted_scan INTEGER`, () => {});
 async function scanNextVintedSeries() {
-  if (!loadSeriesAuto().enabled) return;
+  if (!loadSeriesAuto().enabled) return false;
   const active = (await dbGet(`SELECT COUNT(*) AS n FROM tracked_listings WHERE source = 'vinted' AND status = 'active'`))?.n || 0;
-  if (active >= VINTED_MAX_ACTIVE) return;
+  if (active >= VINTED_MAX_ACTIVE) return false;
   const rows = await dbAll(`SELECT c.set_id, MAX(c.set_name) AS set_name, julianday('now') - julianday(MAX(c.release_date)) AS age, s.last_vinted_scan
                             FROM auto_series_cards c LEFT JOIN auto_series_sets s ON s.set_id = c.set_id
                             WHERE c.release_date <= date('now') GROUP BY c.set_id`);
   const now = Date.now();
   const due = rows.filter(r => now - (r.last_vinted_scan || 0) >= (r.age < 365 ? VINTED_SERIES_RECENT_MS : VINTED_SERIES_OLD_MS))
     .sort((a, b) => (a.last_vinted_scan || 0) - (b.last_vinted_scan || 0) || a.age - b.age)[0];
-  if (!due) return;
+  if (!due) return false;
   await dbRun(`INSERT INTO auto_series_sets (set_id, last_vinted_scan) VALUES (?, ?)
                ON CONFLICT(set_id) DO UPDATE SET last_vinted_scan = excluded.last_vinted_scan`, [due.set_id, now]);
   const sc = { setId: due.set_id, ...(await buildSeriesMatcher(due.set_id)) };
@@ -5333,6 +5336,59 @@ async function scanNextVintedSeries() {
     saved++;
   }
   console.log(`🔎 Repérage Vinted série « ${due.set_name} » (« ${query} ») : ${items.length} annonce(s) lue(s), ${saved} rattachée(s) à une carte`);
+  return true;
+}
+
+// ── TOURNÉE VINTED DE TOUT LE CATALOGUE (9 déc. 2026, demande du user) ───────────────────────
+// Le user se sert surtout de l'onglet « Cotes et catalogue ». La page des ventes eBay refuse le Pi
+// depuis le 11/11 (séries auto et Analyse ne lisent plus aucune vente en direct) : Vinted est la seule
+// source de ventes récentes qu'on peut encore aller chercher carte par carte. Quand aucune carte suivie
+// ni aucune série n'est due, le même créneau (1 recherche toutes les 5 min au plus, ~240/jour pour le
+// catalogue) cherche UNE carte du catalogue : « nom numéro », comme le relevé des cartes suivies.
+// Les annonces trouvées sont suivies jusqu'à la vente par la revérification Vinted existante.
+// Ordre : la carte la plus en retard. Rythme visé : séries de moins d'un an chaque semaine, plus
+// anciennes chaque mois ; une carte qui a déjà une cote fiable (≥ 5 ventes) deux fois moins souvent.
+// ~20 000 cartes à ~240/jour : un tour complet du catalogue prend ~3 mois, les séries récentes passent
+// en premier. Rien en rafale, pas de Chromium (page HTTP), arrêt si 4 000 annonces Vinted déjà suivies.
+const VINTED_CATALOG_RECENT_DAYS = 7, VINTED_CATALOG_OLD_DAYS = 30, VINTED_CATALOG_RELIABLE_FACTOR = 2;
+// Carte jamais cherchée : comptée « 2 fois en retard » (et non infiniment), pour que les séries récentes
+// déjà vues repassent toutes les ~2 semaines pendant le premier tour du catalogue au lieu d'attendre 3 mois.
+// À retard égal, la série la plus récente d'abord.
+const VINTED_CATALOG_NEVER_OVERDUE = 2;
+// (colonne auto_series_cards.last_vinted_scan : ajoutée juste après la création de la table, plus bas)
+let _reliableCoteKeys = { at: 0, keys: new Set() };
+async function reliableCoteKeys() {
+  if (Date.now() - _reliableCoteKeys.at < 6 * 3600000) return _reliableCoteKeys.keys;
+  const rows = await dbAll(`SELECT card_key FROM card_cotes WHERE COALESCE(json_extract(data, '$.price.count'), 0) >= 5`).catch(() => []);
+  _reliableCoteKeys = { at: Date.now(), keys: new Set(rows.map(r => r.card_key)) };
+  return _reliableCoteKeys.keys;
+}
+const _vintedCatalogStats = { day: '', searches: 0, matched: 0 };
+async function scanNextVintedCatalogCard() {
+  if (!loadSeriesAuto().enabled) return false;
+  const active = (await dbGet(`SELECT COUNT(*) AS n FROM tracked_listings WHERE source = 'vinted' AND status = 'active'`))?.n || 0;
+  if (active >= VINTED_MAX_ACTIVE) return false;
+  // Retard = temps depuis la dernière recherche / rythme visé (jamais cherchée = 2)
+  const rows = await dbAll(`SELECT card_key, set_id, set_name, release_date, card_name, card_number, last_vinted_scan,
+        CASE WHEN last_vinted_scan IS NULL THEN ${VINTED_CATALOG_NEVER_OVERDUE} ELSE (strftime('%s','now') * 1000.0 - last_vinted_scan)
+          / ((CASE WHEN julianday('now') - julianday(release_date) < 365 THEN ${VINTED_CATALOG_RECENT_DAYS} ELSE ${VINTED_CATALOG_OLD_DAYS} END) * 86400000.0) END AS overdue
+      FROM auto_series_cards WHERE release_date <= date('now') AND card_number != ''
+      ORDER BY overdue DESC, release_date DESC LIMIT 200`);
+  const reliable = await reliableCoteKeys();
+  const c = rows.map(r => ({ ...r, need: r.overdue / (reliable.has(cardCoteKey(r)) ? VINTED_CATALOG_RELIABLE_FACTOR : 1) }))
+    .filter(r => r.need >= 1).sort((a, b) => b.need - a.need || String(b.release_date).localeCompare(String(a.release_date)))[0];
+  if (!c) return false;
+  await dbRun('UPDATE auto_series_cards SET last_vinted_scan = ? WHERE card_key = ?', [Date.now(), c.card_key]);
+  const query = `${c.card_name} ${queryNumber(c.card_number)}`;
+  const items = await withTimeout(scrapeVintedSearch(query), 120000, 'tournée Vinted');
+  const mine = items.filter(it => titleMatchesCard(it.title, c.card_name, c.card_number)).length;
+  await recordVintedListings({ card_name: c.card_name, card_number: c.card_number }, items);
+  const day = new Date().toISOString().slice(0, 10);
+  if (_vintedCatalogStats.day !== day) Object.assign(_vintedCatalogStats, { day, searches: 0, matched: 0 });
+  _vintedCatalogStats.searches++; _vintedCatalogStats.matched += mine;
+  console.log(`🔎 Tournée Vinted « ${c.set_name} » ${query} : ${items.length} annonce(s) lue(s), ${mine} de la carte`
+    + ` (aujourd'hui : ${_vintedCatalogStats.searches} cartes, ${_vintedCatalogStats.matched} annonces)`);
+  return true;
 }
 
 // Lit une annonce eBay (même terminée) : vendue si eBay indique une quantité vendue
@@ -7242,7 +7298,8 @@ db.run(`CREATE TABLE IF NOT EXISTS auto_series_cards (
   card_key TEXT PRIMARY KEY, set_id TEXT, set_name TEXT, release_date TEXT,
   card_name TEXT NOT NULL, card_number TEXT DEFAULT '',
   last_run INTEGER, last_count INTEGER, last_median REAL
-)`, () => db.run(`CREATE INDEX IF NOT EXISTS idx_auto_series_release ON auto_series_cards (release_date)`)); // index après la table (sinon plantage sur une base neuve)
+)`, () => { db.run(`CREATE INDEX IF NOT EXISTS idx_auto_series_release ON auto_series_cards (release_date)`);
+           db.run(`ALTER TABLE auto_series_cards ADD COLUMN last_vinted_scan INTEGER`, () => {}); }); // tournée Vinted du catalogue (9 déc. 2026) // index après la table (sinon plantage sur une base neuve)
 
 // Catalogue : liste des séries FR puis le détail de chacune (date de sortie + cartes),
 // une requête à la fois. Complet au premier passage, puis seulement les séries nouvelles
@@ -9489,8 +9546,8 @@ const HEALTH_CRAWLERS = [
     desc: 'Cherche les nouvelles annonces des cartes du Suivi et des alertes.' },
   { key: 'vinted-sales',   label: 'Vérification des ventes Vinted',    src: 'Vinted',   everyMs: VINTED_CHECK_EVERY_MS, staleMs: 60 * 60000,
     desc: 'Revoit chaque annonce Vinted suivie deux fois par jour pour détecter les ventes.' },
-  { key: 'vinted-cards',   label: 'Relevé Vinted des cartes suivies',  src: 'Vinted',   everyMs: VINTED_SCAN_EVERY_MS,  staleMs: null,
-    desc: 'Cherche les nouvelles annonces Vinted des cartes suivies.' },
+  { key: 'vinted-cards',   label: 'Relevé Vinted (suivies, séries, catalogue)',  src: 'Vinted',   everyMs: VINTED_SCAN_EVERY_MS,  staleMs: null,
+    desc: 'Cherche les nouvelles annonces Vinted : cartes suivies, puis séries, puis tout le catalogue carte par carte (1 recherche / 5 min).' },
   { key: 'vinted-watches', label: 'Alertes Vinted',                    src: 'Vinted',   everyMs: 15000,                 staleMs: null,
     desc: 'Lance les recherches des alertes Vinted actives, chacune à son rythme.' },
   { key: 'suivi',          label: 'Suivi des prix (heure fixe)',       src: 'eBay',     everyMs: 60000,                 staleMs: null,
