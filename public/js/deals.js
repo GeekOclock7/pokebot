@@ -49,7 +49,7 @@ function renderDealsTab() {
     </div>
     <div class="ct-sub" style="margin:-4px 0 14px">Annonces eBay déjà suivies par le Pi, sous ${t.bin} % d'une cote fiable en achat immédiat, ou sous ${t.auction} % pour une enchère qui finit dans moins de ${t.auctionHours} h. Les gradées, lots, Jumbo et annonces étrangères sont écartés. La cote est un prix vendeur, sans les frais d'acheteur eBay.${when ? ' Calcul du ' + when + ', mis à jour toutes les 2 h.' : ''}</div>`;
   if (d.pending) { el.innerHTML = head + '<div class="no-res">Les cotes de la nuit ne sont pas encore calculées (environ 30 min après un redémarrage).</div>'; return; }
-  if (d.computing) { el.innerHTML = head + '<div class="no-res">Calcul en cours sur le Pi (une à deux minutes). La liste s'affichera toute seule.</div>'; return; }
+  if (d.computing) { el.innerHTML = head + '<div class="no-res">Calcul en cours sur le Pi (une à deux minutes). La liste s’affichera toute seule.</div>'; return; }
   const opt = (v, label, cur) => `<option value="${escHtml(v)}"${v === cur ? ' selected' : ''}>${escHtml(label)}</option>`;
   const filters = `<div class="deals-filters">
       <label>Prix mini <input type="number" min="0" step="1" inputmode="decimal" value="${escHtml(_dealsF.min)}" placeholder="0" onchange="setDealsFilter('min', this.value)"></label>
