@@ -5,8 +5,7 @@
 // tunnel ngrok gratuit, ngrok intercepte aussi les appels API (pas juste le
 // premier chargement de page) et renvoie sa page d'avertissement HTML à la
 // place du JSON attendu, ce qui bloque chaque onglet sur "Chargement..."
-// indéfiniment. On exclut les requêtes vers un autre domaine (TCGdex,
-// pokemontcg.io...) : un en-tête personnalisé dessus déclenche un preflight
+// indéfiniment. On exclut les requêtes vers un autre domaine (TCGdex...) : un en-tête personnalisé dessus déclenche un preflight
 // CORS que ces API ne whitelistent pas, et la requête est bloquée par le
 // navigateur ("Load failed") — c'est exactement ce que ça cassait avant ce fix.
 (function() {
