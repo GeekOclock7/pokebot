@@ -247,35 +247,6 @@ function unlinkAccount(id) {
   showUserMenu();
 }
 
-function showCreateUserForm() {
-  const menu = document.getElementById('userMenu');
-  if (!menu) return;
-  menu.innerHTML = `
-    <div class="user-menu-head"><div class="user-menu-name">Créer un compte</div><div class="user-menu-role">sans déconnexion</div></div>
-    <div style="padding:12px 14px">
-      <div class="auth-field"><label>Pseudo</label><input type="text" id="cuUsername" placeholder="3 caractères min."></div>
-      <div class="auth-field"><label>Mot de passe</label><input type="password" id="cuPassword" placeholder="6 caractères min." onkeydown="if(event.key==='Enter')doCreateUser()"></div>
-      <button class="auth-submit" onclick="doCreateUser()">Créer</button>
-      <div class="auth-error" id="cuError"></div>
-    </div>`;
-  document.getElementById('cuUsername').focus();
-}
-
-async function doCreateUser() {
-  const username = document.getElementById('cuUsername').value.trim();
-  const password = document.getElementById('cuPassword').value;
-  const errEl = document.getElementById('cuError');
-  if (!username || !password) { errEl.textContent = 'Remplis tous les champs'; return; }
-  const res = await fetch('/api/auth/create-user', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }).then(r => r.json());
-  if (res.success) { toast('✓ Compte "' + username + '" créé'); showUserMenu(); }
-  else errEl.textContent = res.error || 'Erreur';
-}
-
-async function switchAccount(id) {
-  const res = await fetch('/api/auth/switch', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: id }) }).then(r => r.json());
-  if (res.success) { location.reload(); }
-  else toast('⚠ ' + (res.error || 'Erreur'));
-}
 
 async function switchBack() {
   const res = await fetch('/api/auth/switch-back', { method: 'POST', credentials: 'include' }).then(r => r.json());
@@ -312,34 +283,6 @@ function showDeleteAccountForm() {
   pwInput.focus();
 }
 
-function adminDeleteUser(id, btn) {
-  btn.style.display = 'none';
-  const row = btn.parentElement;
-  const conf = document.createElement('span');
-  conf.style.cssText = 'display:flex;gap:4px;flex-shrink:0';
-  const yesBtn = document.createElement('button');
-  yesBtn.className = 'user-del-btn';
-  yesBtn.style.cssText = 'color:var(--fire2);font-weight:600';
-  yesBtn.textContent = 'Oui';
-  yesBtn.onclick = (e) => { e.stopPropagation(); adminDeleteUserConfirm(id, conf); };
-  const noBtn = document.createElement('button');
-  noBtn.className = 'user-del-btn';
-  noBtn.textContent = 'Non';
-  noBtn.onclick = (e) => { e.stopPropagation(); conf.remove(); btn.style.display = ''; };
-  conf.appendChild(yesBtn);
-  conf.appendChild(noBtn);
-  row.appendChild(conf);
-}
-
-async function adminDeleteUserConfirm(id, confEl) {
-  const yesBtn = confEl?.querySelector('button');
-  if (yesBtn) { yesBtn.disabled = true; yesBtn.textContent = '…'; }
-  try {
-    const res = await fetch('/api/auth/users/' + id, { method: 'DELETE', credentials: 'include' }).then(r => r.json());
-    if (res.success) { toast('✓ Compte supprimé'); showUserMenu(); }
-    else { toast('⚠ ' + (res.error || 'Erreur')); showUserMenu(); }
-  } catch(e) { toast('⚠ Erreur réseau'); }
-}
 
 /* ── INIT AUTH ── */
 // Override switchTab to enforce admin-only BDD

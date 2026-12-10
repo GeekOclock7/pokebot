@@ -31,11 +31,9 @@ const API = window.location.origin;
 // ── Shared channel state ──
 let allCh = [], selId = '', selName = '';
 
-// ── History & favorites globals ──
+// ── Historique des analyses ──
 let history = JSON.parse(localStorage.getItem('pb-history') || '[]');
-let favorites = JSON.parse(localStorage.getItem('pb-favorites') || '[]');
 let _histData = JSON.parse(localStorage.getItem('pb-history-data') || '{}');
-let schedCards = JSON.parse(localStorage.getItem('pb-sched-cards') || '[]');
 
 // ── Auth ──
 let _currentUser = null;
@@ -463,16 +461,6 @@ function toggleTheme() {
   applyTheme(next); localStorage.setItem('pb-theme', next);
 }
 
-/* ── SIDEBAR REPLIABLE (mobile) ── */
-// Sur mobile, la recherche démarre repliée pour laisser voir le contenu direct.
-// Sur desktop, le <details> reste toujours ouvert (aucun JS requis pour ça).
-function initMobileSidebarState() {
-  if (window.innerWidth <= 600) document.getElementById('sidebarPanel')?.removeAttribute('open');
-}
-function collapseMobileSidebarAfterSearch() {
-  if (window.innerWidth <= 600) document.getElementById('sidebarPanel')?.removeAttribute('open');
-}
-
 /* ── STATUS ── */
 async function checkStatus() {
   try {
@@ -558,7 +546,7 @@ function navTabsHtml(idle) {
 }
 
 // Volet « Catalogue » : le catalogue lui-même s'ouvre dans le tiroir latéral
-// (+ volets « Ventes détectées », « Cotes » et « Mes tableaux », communs à l'accueil et aux résultats)
+// (+ volets « Ventes détectées », « Cotes », « Mon stock »…, communs à l'accueil et aux résultats)
 function cataloguePaneHtml(idle) {
   return `<div class="tab-pane" id="tab-${idle ? 'idle-' : ''}catalogue">
       <div class="idle" style="min-height:300px"><div class="idle-headline">
@@ -587,9 +575,6 @@ function cataloguePaneHtml(idle) {
     </div>
     <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}stock">
       <div id="stockContent"><div class="no-res">Chargement…</div></div>
-    </div>
-    <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}tableau">
-      <div id="sheetContent"><div class="no-res">Chargement…</div></div>
     </div>
     <div class="tab-pane" id="tab-${idle ? 'idle-' : ''}accueil">
       <div id="accueilContent"><div class="no-res">Chargement…</div></div>
@@ -684,22 +669,7 @@ function renderVerdictBadge(v) {
   return `<span title="${escHtml(tip)}" style="font-size:11px;padding:2px 6px;border:1px solid ${VERDICT_COLORS[v.verdict]};color:${VERDICT_COLORS[v.verdict]};border-radius:3px;white-space:nowrap">${v.emoji} ${escHtml(v.label)}${pct}${seg}</span>`;
 }
 
-function fmtTrend(t, label) {
-  if (t == null) return `<span style="color:var(--t3)">${label} —</span>`;
-  const color = t > 0 ? 'var(--green)' : t < 0 ? 'var(--red)' : 'var(--t2)';
-  return `<span style="color:${color}">${label} ${t > 0 ? '+' : ''}${t}%</span>`;
-}
 
-// Une ligne : "Cote 90 j · min 10 € · méd. 16 € · max 73 € · 45 ventes · 7 j +3% · 30 j −2%"
-function renderCoteLine(s, label = 'Cote 90 j') {
-  if (!s || !s.count) return `<span style="color:var(--t3)">${label} : aucune vente enregistrée</span>`;
-  const warn = s.enough ? '' : ' <span style="color:var(--t3)">(pas assez de ventes)</span>';
-  const src = s.sources || {};
-  const extra = [src.vinted ? `${src.vinted} Vinted` : '', src.ebaypi ? `${src.ebaypi} eBay relevée${src.ebaypi > 1 ? 's' : ''} par le Pi` : ''].filter(Boolean).join(', ');
-  return `${label} · min ${fmtEur(s.min)} · méd. <b>${fmtEur(s.median)}</b> · max ${fmtEur(s.max)} · ${s.count} vente${s.count > 1 ? 's' : ''}${extra ? ` (dont ${extra})` : ''}${warn} · ${fmtTrend(s.trend7, '7 j')} · ${fmtTrend(s.trend30, '30 j')}`;
-}
-
-// Bloc complet (onglet Analyse) : raw + une ligne par organisme/note gradée
 // Bloc complet (onglet Analyse) : raw + une ligne par organisme/note gradée,
 // et la liste des ventes derrière la cote (pour vérifier et retirer une vente fausse)
 function renderCoteBlock(cote, name = '', number = '') {

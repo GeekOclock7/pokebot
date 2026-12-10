@@ -35,8 +35,7 @@
   .acc-btn{min-height:36px;min-width:40px;font-size:12px!important;display:inline-flex;align-items:center;justify-content:center}
   .excl-btn{width:34px!important;height:34px!important;font-size:13px!important}
   .l-link{min-width:30px;min-height:34px;display:inline-flex;align-items:center;justify-content:center}
-  .sh-mv,.sh-del{min-width:34px;min-height:36px;opacity:.9!important}
-  .btn-ghost{min-height:34px}
+    .btn-ghost{min-height:34px}
   .cote-chart .btn-ghost{min-height:32px;font-size:12px!important;padding:4px 10px!important}
   .ct-close{width:44px;height:44px;font-size:20px!important}
 

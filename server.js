@@ -14,7 +14,6 @@ const dns = require('dns');
 const net = require('net');
 const session = require('express-session');
 const bcrypt = require('bcryptjs');
-const sharp = require('sharp');
 const SqliteStore = require('connect-sqlite3')(session);
 const { spawn } = require('child_process');
 require('dotenv').config();
@@ -1229,30 +1228,6 @@ app.post('/api/auth/switch-back', async (req, res) => {
   } catch(e) { res.json({ success: false, error: publicError(e) }); }
 });
 
-// ─── ROUTES BDD ───────────────────────────────────────────────────────────────
-// ─── ROUTES SOLD ITEMS ────────────────────────────────────────────────────────
-app.get('/api/sold', requireAdmin, async (req, res) => {
-  try {
-    const { card, limit=100 } = req.query;
-    const sql = card
-      ? 'SELECT * FROM sold_items WHERE card_name LIKE ? ORDER BY created_at DESC LIMIT ?'
-      : 'SELECT * FROM sold_items ORDER BY created_at DESC LIMIT ?';
-    const params = card ? [`%${card}%`, parseInt(limit)] : [parseInt(limit)];
-    res.json({ success: true, data: await dbAll(sql, params) });
-  } catch(e) { res.json({ success: false, error: publicError(e) }); }
-});
-
-app.get('/api/sold/stats/:name', requireAuth, async (req, res) => {
-  try {
-    const rows = await dbAll(
-      'SELECT price, currency, sold_date, source FROM sold_items WHERE card_name LIKE ? ORDER BY created_at DESC',
-      [`%${req.params.name}%`]
-    );
-    if (!rows.length) return res.json({ success: false, error: 'Aucune vente trouvée' });
-    const s = computeStats(rows);
-    res.json({ success: true, card: req.params.name, count: rows.length, stats: s, recent: rows.slice(0, 5) });
-  } catch(e) { res.json({ success: false, error: publicError(e) }); }
-});
 
 // GET /img/ebay?u=<url> → vignette eBay servie par PokéBot (les images en lien
 // direct ne s'affichaient plus chez le user le 5 oct. 2026, alors que le serveur
@@ -2070,7 +2045,6 @@ if (DISCORD_TOKEN) {
 }
 const EBAY_CLIENT_ID = process.env.EBAY_CLIENT_ID;
 const EBAY_CLIENT_SECRET = process.env.EBAY_CLIENT_SECRET;
-const POKEMONTCG_API_KEY = process.env.POKEMONTCG_API_KEY;
 
 const CURRENCY_BY_COUNTRY = {
   FR:'€', DE:'€', IT:'€', ES:'€', US:'$', UK:'£', CA:'CA$', AU:'AU$'
@@ -2845,81 +2819,6 @@ function translateCardName(frName) {
   return name.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
 
-// ─── POKÉMON TCG API (fallback prix TCGPlayer) ────────────────────────────────
-async function searchPokemonTCG({ cardName, cardNumber }) {
-  if (!POKEMONTCG_API_KEY) throw new Error('Pas de clé PokémonTCG');
-
-  // Nettoyer le numéro : "56/73" → "56", "025" → "25"
-  const cleanNumber = cardNumber
-    ? cardNumber.replace(/\/.*/, '').replace(/^0+(?=\d)/, '')
-    : '';
-
-  // Traduire le nom FR → EN si nécessaire
-  const enName = translateCardName(cardName);
-  console.log(`🔤 TCG : "${cardName}" → "${enName}"`);
-
-  async function fetchCards(q) {
-    const res = await axios.get('https://api.pokemontcg.io/v2/cards', {
-      params: { q, pageSize: 5, orderBy: '-set.releaseDate' },
-      headers: { 'X-Api-Key': POKEMONTCG_API_KEY },
-      timeout: 10000,
-    });
-    return res.data.data || [];
-  }
-
-  let cards = [];
-
-  // 1. Avec nom traduit + numéro
-  if (cleanNumber) {
-    try {
-      cards = await fetchCards(`name:"${enName}" number:"${cleanNumber}"`);
-      console.log(`🔍 TCG [${enName} #${cleanNumber}] : ${cards.length} carte(s)`);
-    } catch {}
-  }
-
-  // 2. Nom traduit seul
-  if (!cards.length) {
-    cards = await fetchCards(`name:"${enName}"`);
-    console.log(`🔍 TCG [${enName}] : ${cards.length} carte(s)`);
-  }
-
-  // 3. Si toujours rien et le nom a changé, essai avec le premier mot du nom anglais
-  if (!cards.length && enName !== cardName) {
-    const firstWord = enName.split(' ')[0];
-    cards = await fetchCards(`name:"${firstWord}"`);
-    console.log(`🔍 TCG [${firstWord}] : ${cards.length} carte(s)`);
-  }
-
-  if (!cards.length) throw new Error('Carte non trouvée dans PokémonTCG API');
-
-  const card = cards[0];
-  const tcgPrices = card.tcgplayer?.prices || {};
-  const sets = Object.entries(tcgPrices);
-  if (!sets.length) throw new Error('Pas de prix TCGPlayer pour cette carte');
-
-  const results = [];
-  for (const [variant, p] of sets) {
-    const variantLabel = variant === 'normal' ? '' : ` (${variant})`;
-    const priceVal = p.market || p.mid || p.low;
-    if (!priceVal) continue;
-    results.push({
-      title: `${card.name}${variantLabel} — ${card.set?.name || ''} · ${card.number || ''}`,
-      price: priceVal,
-      currency: '$',
-      priceFormatted: `$${priceVal.toFixed(2)}`,
-      date: 'TCGPlayer market',
-      link: card.tcgplayer?.url || '',
-      img: card.images?.small || '',
-      condition: `Low: $${p.low?.toFixed(2)||'?'} · Mid: $${p.mid?.toFixed(2)||'?'} · High: $${p.high?.toFixed(2)||'?'}`,
-      country: 'US',
-      source: 'tcgplayer',
-    });
-  }
-
-  console.log(`✅ PokémonTCG API : ${results.length} prix TCGPlayer pour "${enName}"`);
-  return { results, cardImg: card.images?.large || card.images?.small || '' };
-}
-
 // ─── EBAY BROWSE API — ventes actives ET sold items ──────────────────────────
 async function searchEbayBrowse({ cardName, cardNumber, country, maxResults, graded, gradedOnly=false, cardLang='', condition='', priceMin=null, priceMax=null, sortOrder='price', serieNamesEn=[] }) {
   const marketplaceId = EBAY_GLOBAL_ID[country] || 'EBAY-FR';
@@ -3258,89 +3157,6 @@ async function searchEbayScrape({ cardName, cardNumber, country, maxResults, day
   }));
   console.log(`✅ eBay Scrape : ${rawResults.length} bruts → ${filtered.length} filtrés → ${results.length} résultats`);
   return results;
-}
-
-// ─── TCGDEX API — prix CardMarket en € (source principale) ───────────────────
-async function searchTCGdex({ cardName, cardNumber, maxResults=10 }) {
-  const enName = translateCardName(cardName);
-
-  async function fetchCards(params) {
-    const qs = new URLSearchParams(params).toString();
-    const res = await axios.get(`https://api.tcgdex.net/v2/en/cards?${qs}`, { timeout: 10000 });
-    return Array.isArray(res.data) ? res.data : [];
-  }
-
-  async function fetchCardDetail(id) {
-    const res = await axios.get(`https://api.tcgdex.net/v2/en/cards/${id}`, { timeout: 10000 });
-    return res.data;
-  }
-
-  let cards = [];
-  const numClean = cardNumber ? cardNumber.replace(/\/.*/, '').replace(/^0+(?=\d)/, '') : '';
-
-  // 1. Nom FR + numéro
-  if (numClean) {
-    try { cards = await fetchCards({ name: cardName, localId: numClean }); } catch {}
-    if (!cards.length) {
-      try { cards = await fetchCards({ name: enName, localId: numClean }); } catch {}
-    }
-  }
-  // 2. Nom EN + numéro
-  if (!cards.length && numClean) {
-    try { cards = await fetchCards({ name: enName, localId: numClean }); } catch {}
-  }
-  // 3. Nom FR seul
-  if (!cards.length) { try { cards = await fetchCards({ name: cardName }); } catch {} }
-  // 4. Nom EN seul
-  if (!cards.length) { try { cards = await fetchCards({ name: enName }); } catch {} }
-  // 5. Premier mot significatif du nom EN (ex: "Shining Rayquaza" → "Rayquaza" si 0 résultats)
-  if (!cards.length) {
-    const words = enName.split(' ').filter(w => w.length > 3);
-    for (const w of words) {
-      try { cards = await fetchCards({ name: w }); } catch {}
-      if (cards.length) break;
-    }
-  }
-
-  if (!cards.length) throw new Error(`TCGdex : carte "${cardName}" non trouvée`);
-
-  const details = await Promise.all(
-    cards.slice(0, maxResults).map(c => fetchCardDetail(c.id).catch(() => null))
-  );
-
-  const results = [];
-  for (const card of details) {
-    if (!card) continue;
-    const cm = card.pricing?.cardmarket;
-    if (!cm) continue;
-    const trend = cm.trend || cm.avg7 || cm.avg30 || cm.avg;
-    const avg30 = cm.avg30 || cm.avg;
-    const low   = cm.low;
-    if (!trend && !avg30) continue;
-    const mainPrice = trend || avg30;
-    const cardImg = card.image ? `${card.image}/high.webp` : '';
-    const cardLink = `https://www.cardmarket.com/fr/Pokemon/Products/Singles?searchString=${encodeURIComponent(card.name)}`;
-    results.push({
-      title: `${card.name} — ${card.set?.name || ''} · ${card.localId || ''}`,
-      price: mainPrice,
-      currency: '€',
-      priceFormatted: `€${mainPrice.toFixed(2)}`,
-      date: cm.updated ? new Date(cm.updated).toLocaleDateString('fr-FR') : 'CardMarket',
-      link: cardLink,
-      img: cardImg,
-      condition: [
-        `Tendance: €${(trend||0).toFixed(2)}`,
-        `Moy.30j: €${(avg30||0).toFixed(2)}`,
-        `Bas: €${(low||0).toFixed(2)}`,
-      ].join(' · '),
-      country: 'EU',
-      source: 'cardmarket',
-    });
-  }
-
-  if (!results.length) throw new Error('TCGdex : aucun prix CardMarket disponible');
-  console.log(`✅ TCGdex/CardMarket : ${results.length} résultats pour "${cardName}"`);
-  return { results, cardImg: results[0]?.img || '' };
 }
 
 // ─── PUPPETEER STEALTH — ventes terminées & vendues (méthode principale) ──────
@@ -4778,26 +4594,13 @@ db.run(`CREATE TABLE IF NOT EXISTS history_cards (
     console.log('🧹 Cartes ajoutées par des Analyses : liste vidée (une seule fois)');
   });
 });
-const HISTORY_CARDS_MAX = 200;
-const HISTORY_CARD_TTL_MS = 60 * 86400000;
-async function rememberAnalysedCard(name, number) {
-  if (!name) return;
-  // Déjà suivie (Suivi ou alerte Vinted) : rien à ajouter
-  if (loadTracking().some(t => sameCard(t.cardName, t.cardNumber || '', name, number || ''))) return;
-  const watches = await dbAll('SELECT card_name, card_number FROM vinted_watches').catch(() => []);
-  if (watches.some(w => sameCard(w.card_name, w.card_number || '', name, number || ''))) return;
-  const key = `${normalizeForMatch(name)}|${String(number || '').toLowerCase()}`;
-  await dbRun(`INSERT INTO history_cards (card_key, card_name, card_number, last_analysed) VALUES (?,?,?,?)
-               ON CONFLICT(card_key) DO UPDATE SET last_analysed = excluded.last_analysed`, [key, name, number || '', Date.now()]);
-}
 
-// Cartes suivies = Suivi + alertes Vinted + cartes analysées récemment (sans doublon)
+// Cartes suivies = Suivi + alertes Vinted (sans doublon). Les cartes analysées ne sont plus
+// surveillées à part (séries automatiques).
 async function followedCards() {
-  const analysed = []; // les cartes analysées ne sont plus surveillées à part (séries automatiques)
   const list = [
     ...loadTracking().filter(t => t.enabled !== false).map(t => ({ name: t.cardName, number: t.cardNumber || '' })),
     ...(await dbAll('SELECT card_name, card_number FROM vinted_watches WHERE enabled = 1')).map(w => ({ name: w.card_name, number: w.card_number || '' })),
-    ...analysed.map(a => ({ name: a.card_name, number: a.card_number || '' })),
   ];
   const seen = new Set();
   return list.filter(c => { const k = `${normalizeForMatch(c.name)}|${c.number}`; if (seen.has(k)) return false; seen.add(k); return true; });
@@ -6445,7 +6248,6 @@ async function searchEbayPlaywright({ cardName, cardNumber='', country='FR', max
     // ── Extraction via page.evaluate (DOM réel, pas HTML statique) ─────────────
     // eBay FR rend ses items via JS : le HTML brut ne contient pas les classes s-item__*
     // On extrait directement depuis le contexte navigateur où tout est rendu.
-    const cutoff = daysBack < 9999 ? Date.now() - daysBack * 86400000 : 0;
 
     // ── Extraction DOM réel — classes eBay FR confirmées depuis ebay_debug.html ──
     // Structure réelle : li.s-card > .s-card__title, .s-card__price, .s-card__caption, a.s-card__link
@@ -8152,18 +7954,6 @@ app.post('/api/discord-send', requireAdmin, async (req, res) => {
   res.json(result);
 });
 
-app.get('/api/history/:name', requireAuth, async (req, res) => {
-  try {
-    const rows = await dbAll(
-      `SELECT price, currency, sold_date, created_at, source, title, condition
-       FROM sold_items WHERE card_name LIKE ?
-       ORDER BY created_at ASC LIMIT 500`,
-      [`%${req.params.name}%`]
-    );
-    res.json({ success: true, card: req.params.name, count: rows.length, data: rows });
-  } catch(e) { res.json({ success: false, error: publicError(e) }); }
-});
-
 app.get('/api/channels', requireAdmin, async (req, res) => {
   // Forcer un refresh si le cache est vide et que le bot est prêt
   if (cachedChannels.length === 0 && discordReady) {
@@ -8408,10 +8198,6 @@ app.delete('/api/goals/:id', requireAdmin, async (req, res) => {
     await dbRun('DELETE FROM goals WHERE id = ?', [goal.id]);
     res.json({ success: true });
   } catch(e) { res.json({ success: false, error: publicError(e) }); }
-});
-
-app.get('/api/goals/tcg-key', requireAdmin, (req, res) => {
-  res.json({ key: process.env.POKEMONTCG_API_KEY || '' });
 });
 
 app.get('/api/goals/:id', requireAdmin, async (req, res) => {
@@ -9807,13 +9593,6 @@ app.patch('/api/vinted-alerts/:id/dismiss', requireAdmin, async (req, res) => {
   } catch(e) { res.json({ success: false, error: publicError(e) }); }
 });
 
-// Suppression définitive — utilisée depuis la vue "annonces masquées" pour le nettoyage
-app.delete('/api/vinted-alerts/:id', requireAdmin, async (req, res) => {
-  try {
-    await dbRun('DELETE FROM vinted_alerts WHERE id = ? AND watch_id IN (SELECT id FROM vinted_watches WHERE user_id = ?)', [req.params.id, req.session.userId]);
-    res.json({ success: true });
-  } catch(e) { res.json({ success: false, error: publicError(e) }); }
-});
 
 app.patch('/api/vinted-alerts/:id/restore', requireAdmin, async (req, res) => {
   try {

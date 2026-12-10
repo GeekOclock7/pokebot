@@ -581,7 +581,6 @@ function renderVintedDeals(d) {
 async function doSearch() {
   const name = document.getElementById('cardName').value.trim();
   if (!name) return toast('Entre un nom de carte', 'err');
-  if (typeof collapseMobileSidebarAfterSearch === 'function') collapseMobileSidebarAfterSearch(); // laisse voir les résultats direct sur mobile
   const cardNumber = document.getElementById('cardNumber').value.trim();
   const serieId = document.getElementById('serieSelect').value;
   const serie = serieId ? SERIES_DB.find(s => s.id === serieId) : currentDetectedSerie;
