@@ -17,6 +17,28 @@ const bcrypt = require('bcryptjs');
 const SqliteStore = require('connect-sqlite3')(session);
 const { spawn } = require('child_process');
 require('dotenv').config();
+// ── Petits fichiers relus souvent : gardés en mémoire (10 déc. 2026) ─────────────
+// Blocage de 10,4 s le 10 déc. à 09:51 : la boîte noire (« 🔬 ») montrait 9,4 s dans readFileUtf8,
+// c'est-à-dire un fs.readFileSync(…, 'utf8') qui attendait la carte SD (très occupée par les tâches
+// de fond). tracking.json, tasks.json, series-auto.json, index.html… étaient relus sur la carte à
+// chaque appel, plusieurs fois par minute. Leur texte est maintenant gardé en mémoire : il n'est relu
+// que si le fichier a changé (date ou taille), et il est mis à jour directement quand le serveur
+// l'écrit lui-même. Chaque appel rend toujours un objet neuf (JSON.parse), comme avant ; un fichier
+// absent lève la même erreur qu'avant.
+const _textCache = new Map(); // chemin → { mtimeMs, size, text }
+function readTextCached(file) {
+  const st = fs.statSync(file);
+  const hit = _textCache.get(file);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.text;
+  const text = fs.readFileSync(file, 'utf8');
+  _textCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, text });
+  return text;
+}
+function writeTextCached(file, text) {
+  fs.writeFileSync(file, text);
+  try { const st = fs.statSync(file); _textCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, text }); }
+  catch { _textCache.delete(file); }
+}
 
 // ── Journal serveur en mémoire (pour afficher un "terminal" admin sur le site) ──
 const SERVER_LOG_MAX = 500;
@@ -339,7 +361,7 @@ function fileVersion(file) {
 // index.html avec chaque src="x?v=…" / href="x?v=…" local remplacé par l'empreinte de x
 function versionedIndexHtml(file) {
   const dir = path.dirname(file);
-  return fs.readFileSync(file, 'utf8').replace(/\b(src|href)="([^":?#]+)\?v=[^"]*"/g, (m, attr, url) => {
+  return readTextCached(file).replace(/\b(src|href)="([^":?#]+)\?v=[^"]*"/g, (m, attr, url) => {
     const target = path.join(dir, path.normalize(url));
     if (!target.startsWith(PUBLIC_DIR + path.sep)) return m;
     const v = fileVersion(target);
@@ -5083,7 +5105,7 @@ async function startGalleryRescan() {
   console.log(`🖼️ Repérage des séries à cartes de galerie relancé : ${sets.length} séries, ${before} annonces de galerie rattachées avant`);
 }
 async function checkGalleryRescanDone() {
-  let st; try { st = JSON.parse(fs.readFileSync(GALLERY_RESCAN_FILE, 'utf8')); } catch { return; }
+  let st; try { st = JSON.parse(readTextCached(GALLERY_RESCAN_FILE)); } catch { return; }
   if (st.done) return;
   const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
   if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
@@ -5120,7 +5142,7 @@ async function startFormatsRescan() {
   console.log(`🔣 Repérage des séries à numéros particuliers relancé : ${sets.length} séries (${sets.join(', ')}), ${before} annonces rattachées avant`);
 }
 async function checkFormatsRescanDone() {
-  let st; try { st = JSON.parse(fs.readFileSync(FORMATS_RESCAN_FILE, 'utf8')); } catch { return; }
+  let st; try { st = JSON.parse(readTextCached(FORMATS_RESCAN_FILE)); } catch { return; }
   if (st.done) return;
   const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
   if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
@@ -5153,7 +5175,7 @@ async function startPromoRescan() {
   console.log(`🎟️ Repérage des promos SVP et MEP relancé : ${before} annonces de promos SVP/MEP rattachées avant`);
 }
 async function checkPromoRescanDone() {
-  let st; try { st = JSON.parse(fs.readFileSync(PROMO_RESCAN_FILE, 'utf8')); } catch { return; }
+  let st; try { st = JSON.parse(readTextCached(PROMO_RESCAN_FILE)); } catch { return; }
   if (st.done) return;
   const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
   if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
@@ -5231,7 +5253,7 @@ async function startSubsetRescan() {
   console.log(`🃏 Repérage des sous-séries relancé (galeries TG/GG, Coffres SV, Collection Classique) : ${SUBSET_RESCAN_SETS.length} séries, ${before} annonces avant`);
 }
 async function checkSubsetRescanDone() {
-  let st; try { st = JSON.parse(fs.readFileSync(SUBSET_RESCAN_FILE, 'utf8')); } catch { return; }
+  let st; try { st = JSON.parse(readTextCached(SUBSET_RESCAN_FILE)); } catch { return; }
   if (st.done) return;
   const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
   if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
@@ -5261,7 +5283,7 @@ async function startQueryRescan() {
   console.log(`🔤 Repérage des séries au nom générique relancé (Set de Base, XY, Triomphant…) : ${QUERY_RESCAN_SETS.length} séries, ${before} annonces avant`);
 }
 async function checkQueryRescanDone() {
-  let st; try { st = JSON.parse(fs.readFileSync(QUERY_RESCAN_FILE, 'utf8')); } catch { return; }
+  let st; try { st = JSON.parse(readTextCached(QUERY_RESCAN_FILE)); } catch { return; }
   if (st.done) return;
   const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
   if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
@@ -5325,16 +5347,44 @@ setInterval(refreshListingPriorities, 30 * 60000);
 const PUBLIC_LINK_CHANNEL_ID = process.env.PUBLIC_LINK_CHANNEL_ID || '';
 const TUNNEL_LOG = path.join(__dirname, 'tunnel.log');
 const LAST_LINK_FILE = path.join(__dirname, 'lien-discord.txt');
+// 10 déc. 2026 : tunnel.log n'est plus relu en entier chaque minute avec fs.readFileSync (il grossit
+// à chaque reconnexion du tunnel et bloquait le serveur le temps de la lecture sur la carte SD).
+// Seuls les octets ajoutés depuis la dernière lecture sont lus, en asynchrone ; le dernier lien
+// trouvé est gardé. Fichier recréé (redémarrage du tunnel) ou raccourci → relu depuis le début.
+const TUNNEL_LINK_RE = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/g;
+const _tunnelLog = { ino: null, pos: 0, rest: '', link: null };
+async function lastTunnelLink() {
+  const st = await fs.promises.stat(TUNNEL_LOG);
+  if (st.ino !== _tunnelLog.ino || st.size < _tunnelLog.pos) Object.assign(_tunnelLog, { ino: st.ino, pos: 0, rest: '', link: null });
+  if (st.size > _tunnelLog.pos) {
+    const fh = await fs.promises.open(TUNNEL_LOG, 'r');
+    try {
+      while (_tunnelLog.pos < st.size) {
+        const len = Math.min(st.size - _tunnelLog.pos, 1 << 20);
+        const buf = Buffer.alloc(len);
+        const { bytesRead } = await fh.read(buf, 0, len, _tunnelLog.pos);
+        if (!bytesRead) break;
+        _tunnelLog.pos += bytesRead;
+        // latin1 : un caractère accentué coupé entre deux morceaux ne gêne pas (le lien est en ASCII)
+        const text = _tunnelLog.rest + buf.toString('latin1', 0, bytesRead);
+        const links = text.match(TUNNEL_LINK_RE);
+        if (links) _tunnelLog.link = links[links.length - 1];
+        _tunnelLog.rest = text.slice(-200); // un lien coupé entre deux morceaux est retrouvé au suivant
+      }
+    } finally { await fh.close(); }
+  }
+  return _tunnelLog.link;
+}
 async function postNewPublicLink() {
-  if (!discordClient || !discordReady || !PUBLIC_LINK_CHANNEL_ID || !fs.existsSync(TUNNEL_LOG)) return;
+  if (!discordClient || !discordReady || !PUBLIC_LINK_CHANNEL_ID) return;
   try {
-    const links = fs.readFileSync(TUNNEL_LOG, 'utf8').match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g);
-    const link = links?.[links.length - 1];
-    const last = fs.existsSync(LAST_LINK_FILE) ? fs.readFileSync(LAST_LINK_FILE, 'utf8').trim() : '';
+    let link;
+    try { link = await lastTunnelLink(); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+    const last = await fs.promises.readFile(LAST_LINK_FILE, 'utf8').then(t => t.trim(), () => '');
     if (!link || link === last) return;
     const channel = await discordClient.channels.fetch(PUBLIC_LINK_CHANNEL_ID);
     await channel.send(`🔗 Nouveau lien PokéBot : ${link}`);
-    fs.writeFileSync(LAST_LINK_FILE, link);
+    await fs.promises.writeFile(LAST_LINK_FILE, link);
     console.log(`🔗 Nouveau lien envoyé sur Discord : ${link}`);
   } catch (e) { console.error('lien Discord:', e.message); }
 }
@@ -6723,10 +6773,10 @@ app.post('/api/ebay-proxy', requireAdmin, rateLimit, async (req, res) => {
 // ─── SUIVI AUTOMATIQUE DE CARTES (admin) ─────────────────────────────────────
 const TRACKING_FILE = path.join(__dirname, 'tracking.json');
 function loadTracking() {
-  try { return JSON.parse(fs.readFileSync(TRACKING_FILE, 'utf8')); } catch { return []; }
+  try { return JSON.parse(readTextCached(TRACKING_FILE)); } catch { return []; }
 }
 function saveTracking(items) {
-  fs.writeFileSync(TRACKING_FILE, JSON.stringify(items, null, 2));
+  writeTextCached(TRACKING_FILE, JSON.stringify(items, null, 2));
 }
 // Cloisonnement par compte — un item sans userId (créé avant ce correctif) reste
 // visible/modifiable par n'importe quel admin, comme le fait déjà /api/tasks ;
@@ -7105,10 +7155,10 @@ app.delete('/api/tracking/:id', requireAdmin, (req, res) => {
 const TASKS_FILE = path.join(__dirname, 'tasks.json');
 
 function loadTasksFromDisk() {
-  try { return JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')); } catch { return []; }
+  try { return JSON.parse(readTextCached(TASKS_FILE)); } catch { return []; }
 }
 function saveTasksToDisk(tasks) {
-  fs.writeFileSync(TASKS_FILE, JSON.stringify(tasks, null, 2));
+  writeTextCached(TASKS_FILE, JSON.stringify(tasks, null, 2));
 }
 
 // GET /api/tasks → tableau brut (le front fait directement .json())
@@ -7416,8 +7466,8 @@ const SERIES_TIERS = [
 ];
 const SERIES_AUTO_FILE = path.join(__dirname, 'series-auto.json'); // { enabled, catalogAt }
 const RELEVE_LIMIT_PER_DAY = 720; // une carte toutes les 2 min au plus, tous relevés automatiques confondus
-function loadSeriesAuto() { try { return { enabled: true, ...JSON.parse(fs.readFileSync(SERIES_AUTO_FILE, 'utf8')) }; } catch { return { enabled: true, catalogAt: 0 }; } }
-function saveSeriesAuto(o) { fs.writeFileSync(SERIES_AUTO_FILE, JSON.stringify(o, null, 2)); }
+function loadSeriesAuto() { try { return { enabled: true, ...JSON.parse(readTextCached(SERIES_AUTO_FILE)) }; } catch { return { enabled: true, catalogAt: 0 }; } }
+function saveSeriesAuto(o) { writeTextCached(SERIES_AUTO_FILE, JSON.stringify(o, null, 2)); }
 
 db.run(`CREATE TABLE IF NOT EXISTS auto_series_cards (
   card_key TEXT PRIMARY KEY, set_id TEXT, set_name TEXT, release_date TEXT,
@@ -9783,7 +9833,7 @@ function healthThrottled() {
     resolve(_healthThrottled.value);
   }));
 }
-function healthReadJson(file) { try { return JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8')); } catch { return null; } }
+function healthReadJson(file) { try { return JSON.parse(readTextCached(path.join(__dirname, file))); } catch { return null; } }
 
 async function buildHealth() {
   const now = Date.now();
