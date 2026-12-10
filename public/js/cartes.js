@@ -338,7 +338,6 @@ function cbUseCard() {
   if (analyseBtn) analyseBtn.click();
 
   closeCartesDrawer();
-  document.getElementById('sidebarPanel')?.setAttribute('open', ''); // remontre la recherche remplie (utile sur mobile où elle est repliée)
 }
 
 function cbFilterCards(val) {
@@ -1310,13 +1309,6 @@ function trackingPickFromCartes() {
   openCartesDrawer();
   const bar = document.getElementById('cb-tracking-bar');
   if (bar) bar.style.display = 'flex';
-
-  const cbtrHour = document.getElementById('cbtr-hour');
-  const cbtrMin  = document.getElementById('cbtr-minute');
-  if (cbtrHour && !cbtrHour.options.length)
-    cbtrHour.innerHTML = Array.from({length: 24}, (_, i) => `<option value="${i}"${i === 9 ? ' selected' : ''}>${String(i).padStart(2, '0')}h</option>`).join('');
-  if (cbtrMin && !cbtrMin.options.length)
-    cbtrMin.innerHTML = Array.from({length: 12}, (_, i) => i * 5).map(m => `<option value="${m}">${String(m).padStart(2, '0')}</option>`).join('');
 
   cbUpdateTrackingPickBar();
   toast('Choisis une série, puis des cartes ou « Tout le set »');

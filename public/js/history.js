@@ -1,6 +1,4 @@
-/* ── HISTORY.JS — history, favorites, rapport auto ── */
-
-let _histExpanded = null;
+/* ── HISTORY.JS — historique des analyses ── */
 
 function saveHistory(name, meta={}, mainData=null) {
   const ts = Date.now();
@@ -43,18 +41,6 @@ function showClearHistoryConfirm(btn) {
   }, 3000);
 }
 
-function toggleFav(name) {
-  if (favorites.includes(name)) favorites = favorites.filter(f => f !== name);
-  else favorites.push(name);
-  localStorage.setItem('pb-favorites', JSON.stringify(favorites));
-}
-
-function isFav(name) { return favorites.includes(name); }
-
-function histToggle(ts) {
-  _histExpanded = _histExpanded === ts ? null : ts;
-  refreshHistoryPanel();
-}
 
 function histRelaunch(name, ts) {
   const h = history.find(h => h.ts === ts);
@@ -120,49 +106,4 @@ function renderHistorySection() {
 function refreshHistoryPanel() {
   const el = document.getElementById('histSection');
   if (el) el.innerHTML = renderHistorySection();
-}
-
-/* ── RAPPORT AUTO ── */
-function renderSchedCards() {
-  const el = document.getElementById('schedCardsList');
-  if (!el) return;
-  if (!schedCards.length) { el.innerHTML = '<div class="hist-empty">Aucune carte</div>'; return; }
-  el.innerHTML = schedCards.map((c, i) => `
-    <div class="sched-card-item">
-      <span>${c}</span>
-      <button class="sched-card-remove" onclick="schedRemoveCard(${i})">×</button>
-    </div>`).join('');
-}
-
-function schedAddCard() {
-  const v = document.getElementById('schedCardInput').value.trim();
-  if (!v) return;
-  if (!schedCards.includes(v)) { schedCards.push(v); localStorage.setItem('pb-sched-cards', JSON.stringify(schedCards)); }
-  document.getElementById('schedCardInput').value = '';
-  renderSchedCards();
-}
-
-function schedRemoveCard(i) {
-  schedCards.splice(i, 1);
-  localStorage.setItem('pb-sched-cards', JSON.stringify(schedCards));
-  renderSchedCards();
-}
-
-function saveSchedule() {
-  if (!selId) return toast('Sélectionne un salon Discord d\'abord', 'err');
-  if (!schedCards.length) return toast('Ajoute au moins une carte', 'err');
-  const sched = {
-    channelId: selId, channelName: selName,
-    freq: document.getElementById('schedFreq').value,
-    hour: document.getElementById('schedHour').value,
-    cards: schedCards
-  };
-  localStorage.setItem('pb-schedule', JSON.stringify(sched));
-  fetch(`${API}/api/schedule`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sched)
-  }).then(r => r.json()).then(d => {
-    document.getElementById('schedStatus').textContent = d.success ? '✓ Rapport programmé' : '✕ ' + d.error;
-  }).catch(() => {
-    document.getElementById('schedStatus').textContent = '✓ Sauvegardé localement';
-  });
 }

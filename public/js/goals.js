@@ -12,9 +12,6 @@ let _goalSort = 'default'; // 'default' | 'price_asc' | 'price_desc'
 let _goalDeals = null;    // { listings, total } | 'loading'
 let _goalView = 'cards';  // 'cards' | 'deals'
 
-// Libellés courts pour les variantes déjà présentes dans un objectif (données historiques)
-const VARIANT_SHORT = { 'Normal': '', 'Reverse Holo': 'REV', 'Holo': 'HOLO', '1st Edition Holo': '1ère ÉD.', 'Unlimited Holo': 'HOLO', 'Holo Rare': 'HOLO', 'Full Art': 'FA', 'Secret Rare': 'SR', '1st Edition': '1ère ÉD.' };
-
 // Traduit un nom de série anglais (API TCG) en son nom français via SERIES_DB.
 // Retombe sur le nom d'origine si aucune correspondance (ex: série non répertoriée).
 function seriesNameToFr(nameEn) {
@@ -381,7 +378,6 @@ function showAddCardsPanel() {
 }
 
 let _frEnMap = null;
-let _tcgKey = null;
 
 async function getFrEnMap() {
   if (_frEnMap) return _frEnMap;
@@ -390,12 +386,6 @@ async function getFrEnMap() {
   return _frEnMap;
 }
 
-async function getTcgKey() {
-  if (_tcgKey !== null) return _tcgKey;
-  try { _tcgKey = await fetch('/api/goals/tcg-key', { credentials: 'include' }).then(r => r.json()).then(d => d.key || ''); }
-  catch { _tcgKey = ''; }
-  return _tcgKey;
-}
 
 // ── Recherche de cartes : TCGdex FR, complété par TCGdex EN pour les séries
 // jamais sorties en France (ex: Gym Heroes/Challenge, Legendary Collection —
@@ -588,8 +578,7 @@ async function searchGoalCards() {
     }).join('')}`).join('');
 }
 
-// Correspondance drapeaux TCGdex → libellés affichés (compatibles avec
-// VARIANT_SHORT utilisé pour l'affichage des cartes déjà ajoutées).
+// Correspondance drapeaux TCGdex → libellés affichés.
 const TCGDEX_VARIANT_LABELS = {
   normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo',
   firstEdition: '1st Edition', wPromo: 'Promo W',

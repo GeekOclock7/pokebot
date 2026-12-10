@@ -237,4 +237,3 @@ function ctCardHtml(c) {
 
 // Fiche d'une carte : voir fiche.js (5 déc. 2026, ouverte aussi depuis Objectifs, Veille, Accueil…)
 function ctOpen(i) { const c = _ct.cards[i]; if (c) openCardSheet(c); }
-function ctAnalyse(i) { const c = _ct.cards[i]; if (c) sheetAnalyse(c); }
