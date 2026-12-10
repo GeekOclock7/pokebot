@@ -1981,49 +1981,20 @@ app.get('/api/detect-serie', requireAuth, rateLimit, async (req, res) => {
   const { name, number } = req.query;
   if (typeof name !== 'string' || !name || name.length > 200 || (number !== undefined && (typeof number !== 'string' || number.length > 30))) return res.status(400).json({ error: 'name requis' });
 
-  // 9 déc. 2026 : d'abord le catalogue FRANÇAIS du Pi (TCGdex, ~20 000 cartes). Avant, seule la base
-  // anglaise pokemontcg.io était interrogée, avec le nom français : « Dracaufeu ex 125/197 » n'était
-  // jamais trouvé (« Non trouvé via API »), et l'appel finissait parfois en erreur.
+  // Catalogue FRANÇAIS du Pi (TCGdex, ~20 000 cartes). Jusqu'au 9 déc. 2026, seule la base anglaise
+  // pokemontcg.io était interrogée, avec le nom français : « Dracaufeu ex 125/197 » n'était jamais trouvé.
+  // 10 déc. 2026 : la recherche de secours sur pokemontcg.io (API en fin de vie) est retirée. Si le
+  // catalogue ne trouve rien, le site affiche « Série non trouvée » et la série se choisit à la main.
   try {
     const cards = await findCatalogCards(`${name} ${number || ''}`.trim());
     const words = normName(name).split(' ').filter(Boolean);
     const exact = cards.filter(c => { const n = normName(c.card_name).split(' '); return words.every(w => n.includes(w)); });
     const list = (exact.length ? exact : cards).slice(0, 20);
-    if (list.length) return res.json({ data: list.map(c => ({ id: `${c.set_id}-${c.card_number}`, name: c.card_name, number: c.card_number,
+    return res.json({ data: list.map(c => ({ id: `${c.set_id}-${c.card_number}`, name: c.card_name, number: c.card_number,
       set: { id: c.set_id, name: c.set_name, releaseDate: c.release_date } })), source: 'catalogue' });
-  } catch (e) { console.error('détection de série (catalogue):', e.message); }
-
-  try {
-    // Normaliser le nom
-    const apiName = name
-      .replace(/\s+(GX|EX|V|VMAX|VSTAR|VStar|V-UNION)\b/gi, (_, s) => '-' + s.toUpperCase())
-      .replace(/\s+ex\b/g, ' ex');
-
-    let cardNumber = null;
-    if (number) {
-      const m = number.match(/^([A-Za-z]*)(\d+)\s*\/\s*([A-Za-z]*)(\d+)$/);
-      if (m) cardNumber = m[1] + m[2];
-      // Numéro à préfixe sans total (TG20, SWSH050, SVP044) ; promos SVP/MEP numérotées « 044 »
-      else if (/^[A-Za-z]+\d/.test(normalizeCardNumber(number))) {
-        const n = normalizeCardNumber(number);
-        const pm = n.match(/^(SVP|MEP)(\d+)$/i);
-        cardNumber = pm ? pm[2] : n;
-      }
-    }
-
-    let q = `name:"${apiName}"`;
-    if (cardNumber) q += ` number:${cardNumber}`;
-
-    const url = `https://api.pokemontcg.io/v2/cards?q=${encodeURIComponent(q)}&select=id,name,number,set&orderBy=-set.releaseDate&pageSize=20`;
-    const response = await axios.get(url, {
-      headers: { 'X-Api-Key': process.env.POKEMONTCG_API_KEY || '', 'Accept': 'application/json' },
-      timeout: 10000
-    });
-
-    res.json(response.data);
-  } catch (err) {
-    console.error('détection de série (pokemontcg.io):', err.message);
-    res.json({ data: [] }); // pas trouvé : le choix manuel reste possible, sans « Erreur interne »
+  } catch (e) {
+    console.error('détection de série (catalogue):', e.message);
+    res.json({ data: [] }); // le choix manuel reste possible, sans « Erreur interne »
   }
 });
 
@@ -2733,8 +2704,7 @@ async function getEbayToken() {
   return _ebayToken;
 }
 
-// ─── TRADUCTION NOMS FR → EN (pour PokémonTCG API) ───────────────────────────
-// L'API PokémonTCG ne connaît que les noms anglais.
+// ─── TRADUCTION NOMS FR → EN (recherches eBay, images, CardMarket) ───────────────────────────
 // On garde une table des mots-clés les plus courants dans les noms français.
 const FR_TO_EN_WORDS = {
   'brillant': 'shining', 'brillante': 'shining',
