@@ -7272,6 +7272,7 @@ app.post('/api/tasks/:id/run', requireAuth, async (req, res) => {
 
 async function runTaskCards(task) {
   for (const cardEntry of (task.cards || [])) {
+    if (_shutdownPhase) break; // arrêt en cours : on ne lance plus de nouvelle carte
     try {
       // Séparer "Méga Amphinobi ex 116/86" → name + number
       const numMatch = cardEntry.match(/^(.+?)\s+(\d+\/\d+|\d+)$/);
@@ -7336,9 +7337,17 @@ startTaskScheduler();
 // File d'attente commune à Suivi ET Planifier : garantit qu'une seule analyse
 // (avec ses pages Puppeteer) tourne à la fois, tous déclencheurs confondus
 // (auto, manuel), pour éviter d'épuiser la mémoire et faire crasher le serveur.
+// Arrêt en cours : les analyses encore en file ne démarrent plus ; celle qui tourne est attendue
+// par shutdown() comme les tâches de fond (_heavyOpActive).
 let _heavyOpQueue = Promise.resolve();
+let _heavyOpActive = 0;
 function queueHeavyOp(fn) {
-  const run = _heavyOpQueue.then(fn).catch(e => console.error('Erreur file d\'attente analyses:', e.message));
+  if (_shutdownPhase) return Promise.resolve();
+  const run = _heavyOpQueue.then(async () => {
+    if (_shutdownPhase) return;
+    _heavyOpActive++;
+    try { return await fn(); } finally { _heavyOpActive--; }
+  }).catch(e => console.error('Erreur file d\'attente analyses:', e.message));
   _heavyOpQueue = run;
   return run;
 }
@@ -9069,13 +9078,14 @@ async function sendSetReport(set, channelId, { save = true } = {}) {
   return rep;
 }
 async function runSetReports() {
-  if (_setReportRun) return;
+  if (_setReportRun || _shutdownPhase) return;
   const cfg = await dbGet('SELECT * FROM set_report_config WHERE id = 1');
   const targets = (await setReportTargets()).filter(t => t.channelId);
   _setReportRun = { started: Date.now(), done: 0, total: targets.length, sent: 0, skipped: 0, errors: 0 };
   await dbRun('UPDATE set_report_config SET last_run = ? WHERE id = 1', [Date.now()]);
   try {
     for (const t of targets) {
+      if (_shutdownPhase) break; // arrêt en cours : le reste partira au prochain passage
       try {
         const rep = await buildSetReportFor(t);
         if (rep.empty && cfg?.skip_empty) { _setReportRun.skipped++; continue; }
@@ -10052,7 +10062,9 @@ function closeDatabases() {
 // ferme les bases. Sans tâche en cours, l'arrêt est immédiat comme avant. Pire cas ≈ 10 s, bien
 // en dessous des 90 s que systemd accorde avant de tuer le processus.
 const SHUTDOWN_WAIT_MS = Math.max(0, parseInt(process.env.ARRET_ATTENTE_MS, 10) || 5000);
-const activeTaskKeys = () => Object.values(_health.crawlers).filter(c => c.active && c.active.size).map(c => c.key);
+// Tâches de fond (healthTask) + analyses Suivi/Planifier (queueHeavyOp) + rapports par série.
+const activeTaskKeys = () => Object.values(_health.crawlers).filter(c => c.active && c.active.size).map(c => c.key)
+  .concat(_heavyOpActive ? ['analyses'] : [], _setReportRun ? ['rapports'] : []);
 async function waitForTasks(ms) {
   const end = Date.now() + ms;
   while (activeTaskKeys().length && Date.now() < end) await new Promise(ok => setTimeout(ok, 100));
