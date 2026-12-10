@@ -11,6 +11,12 @@ ExecStart=/usr/bin/node server.js
 # Plantage, blocage détecté (code 1) ou mémoire dépassée → relancé aussi.
 Restart=on-failure
 RestartSec=5
+# Arrêt propre (10 déc. 2026) : SIGTERM au seul processus Node, qui finit ses tâches de fond
+# (5 s max), ferme lui-même Chrome puis les bases. Sans KillMode=mixed, systemd envoyait SIGTERM
+# à Chrome en même temps, et les tâches en cours plantaient avant que Node ait pu les attendre.
+# Ce qui reste après la sortie de Node (Chrome bloqué) est tué d'office.
+KillMode=mixed
+TimeoutStopSec=30
 Environment=NODE_ENV=production
 # Le Pi 3 n'a que 1 Go de RAM : on borne le site (Node + Chromium) pour qu'en cas
 # d'emballement ce soit lui qui redémarre, au lieu de figer tout le Raspberry Pi

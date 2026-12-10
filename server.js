@@ -71,6 +71,9 @@ const _healthCtx = new _HealthALS();
 const HEALTH_FILE = path.join(__dirname, 'health-state.json');
 const HEALTH_ERRORS_MAX = 150;
 const _health = { crawlers: {}, errors: [], dirty: false, startedAt: Date.now() };
+// Arrêt propre (10 déc. 2026) : 0 = en marche, 1 = arrêt demandé (plus aucun nouveau passage de
+// tâche de fond, on laisse finir ceux en cours), 2 = arrêt forcé (Chrome fermé, bases en fermeture).
+let _shutdownPhase = 0;
 try {
   const saved = JSON.parse(fs.readFileSync(HEALTH_FILE, 'utf8'));
   for (const [k, c] of Object.entries(saved.crawlers || {})) {
@@ -97,6 +100,10 @@ function _healthLine(args) {
 }
 function _healthOnLog(level, args) {
   const store = _healthCtx.getStore();
+  // Arrêt en cours, phase forcée (Chrome fermé, bases en fermeture) : les erreurs des tâches encore
+  // en vol sont des suites de l'arrêt (« Database is closed », « Target closed »), pas des pannes.
+  // Elles restent au journal mais ne vont plus dans la page Santé ni dans health-state.json.
+  if (store && _shutdownPhase >= 2) return;
   const now = Date.now();
   const c = store ? _healthCrawler(store.key) : null;
   if (store) store.logged = true;
@@ -130,6 +137,7 @@ for (const _level of ['log', 'warn', 'error']) {
 let _healthTickSeq = 0;
 function healthTask(key, fn) {
   return function (...args) {
+    if (_shutdownPhase) return; // arrêt en cours : on ne démarre plus de passage
     const c = _healthCrawler(key);
     const id = ++_healthTickSeq;
     const t0 = Date.now();
@@ -9967,16 +9975,12 @@ app.post('/api/server-restart', requireAdmin, (req, res) => {
   console.log(`🔄 Redémarrage demandé par ${req.session.username || req.session.userId} via le site…`);
   res.json({ success: true });
   setTimeout(async () => {
-    if (_browser) { try { await _browser.close(); console.log('✅ Chrome fermé'); } catch {} }
-    // server.close() arrête d'accepter de nouvelles connexions et libère le port
-    // tout de suite, mais son callback n'arrive qu'une fois TOUTES les connexions
-    // keep-alive existantes terminées (dont celle du polling du journal lui-même
-    // ← blocage garanti). On ne l'attend donc pas : on lance le remplaçant juste
-    // après avoir appelé close(), sans dépendre de son callback.
-    try { httpServer.close(); } catch {}
+    // Même arrêt propre que SIGTERM (tâches de fond finies, Chrome et bases fermés). Le port est
+    // libéré dès le début (httpServer.close() sans attendre son callback, qui n'arrive qu'après
+    // la fin de TOUTES les connexions keep-alive, dont le polling du journal lui-même).
+    await shutdown('redémarrage depuis le site');
     if (process.env.INVOCATION_ID) { // lancé par systemd : il relance tout seul sur code ≠ 0
       console.log('🚀 Relance par systemd…');
-      await closeDatabases();
       return setTimeout(() => process.exit(75), 100);
     }
     try {
@@ -9999,9 +10003,8 @@ app.post('/api/server-stop', requireAdmin, (req, res) => {
   console.log(`🛑 Arrêt demandé par ${req.session.username || req.session.userId} via le site…`);
   res.json({ success: true });
   setTimeout(async () => {
-    if (_browser) { try { await _browser.close(); console.log('✅ Chrome fermé'); } catch {} }
-    try { httpServer.close(); } catch {}
-    setTimeout(() => process.exit(0), 400);
+    await shutdown('arrêt depuis le site');
+    setTimeout(() => process.exit(0), 100);
   }, 300);
 });
 
@@ -10038,14 +10041,58 @@ function closeDatabases() {
   if (typeof _dbBg !== 'undefined' && _dbBg) all.push(one(_dbBg));
   return Promise.race([Promise.all(all), new Promise(ok => setTimeout(ok, 3000))]);
 }
+// ── Arrêt propre (10 déc. 2026) ──────────────────────────────────────────────────────
+// Avant : à l'arrêt (SIGTERM de systemd à 4h30, redémarrage depuis le site), Chrome puis les
+// bases étaient fermés alors que des tâches de fond tournaient encore. Leurs requêtes suivantes
+// partaient sur une connexion fermée (« SQLITE_MISUSE: Database is closed / Database handle is
+// closed »), notées comme dernière erreur des crawlers dans health-state.json.
+// Maintenant : 1) plus aucun nouveau passage de tâche ni nouvelle connexion HTTP ; 2) on attend
+// que les passages en cours se terminent, ARRET_ATTENTE_MS max (5 s) ; 3) s'il en reste, on ferme
+// Chrome (les tâches qui l'utilisent s'arrêtent alors vite) et on leur laisse encore 2 s ; 4) on
+// ferme les bases. Sans tâche en cours, l'arrêt est immédiat comme avant. Pire cas ≈ 10 s, bien
+// en dessous des 90 s que systemd accorde avant de tuer le processus.
+const SHUTDOWN_WAIT_MS = Math.max(0, parseInt(process.env.ARRET_ATTENTE_MS, 10) || 5000);
+const activeTaskKeys = () => Object.values(_health.crawlers).filter(c => c.active && c.active.size).map(c => c.key);
+async function waitForTasks(ms) {
+  const end = Date.now() + ms;
+  while (activeTaskKeys().length && Date.now() < end) await new Promise(ok => setTimeout(ok, 100));
+  return activeTaskKeys();
+}
+let _shutdownPromise = null;
+function shutdown(reason) {
+  if (_shutdownPromise) return _shutdownPromise;
+  _shutdownPromise = (async () => {
+    _shutdownPhase = 1;
+    const t0 = Date.now();
+    try { httpServer.close(); } catch {}
+    let left = activeTaskKeys();
+    if (left.length) {
+      console.log(`⏳ Arrêt (${reason}) : attente des tâches de fond en cours (${left.join(', ')}), ${SHUTDOWN_WAIT_MS / 1000} s max…`);
+      left = await waitForTasks(SHUTDOWN_WAIT_MS);
+    }
+    _shutdownPhase = 2;
+    if (_browser) {
+      try { await _browser.close(); console.log('✅ Chrome fermé'); }
+      catch (e) { console.warn('⚠️  Chrome close erreur:', e.message); }
+    }
+    if (left.length) left = await waitForTasks(2000);
+    if (left.length) console.warn(`⚠️  Arrêt sans attendre la fin de : ${left.join(', ')}`);
+    if (discordClient) { try { await Promise.race([discordClient.destroy(), new Promise(ok => setTimeout(ok, 1000))]); } catch {} }
+    healthSave(true);
+    await closeDatabases();
+    console.log(`✅ Bases fermées — arrêt propre en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  })();
+  return _shutdownPromise;
+}
+let _signalSeen = false;
 async function gracefulShutdown(signal) {
-  console.log(`\n${signal} reçu — arrêt propre…`);
-  if (_browser) {
-    try { await _browser.close(); console.log('✅ Chrome fermé'); }
-    catch(e) { console.warn('⚠️  Chrome close erreur:', e.message); }
+  if (_signalSeen) { // 2e Ctrl+C / 2e signal pendant l'arrêt : on n'attend plus
+    console.warn(`${signal} reçu à nouveau — arrêt immédiat`);
+    return process.exit(1);
   }
-  healthSave(true);
-  await closeDatabases();
+  _signalSeen = true;
+  console.log(`\n${signal} reçu — arrêt propre…`);
+  await shutdown(signal);
   process.exit(0);
 }
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
