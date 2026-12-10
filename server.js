@@ -8957,12 +8957,24 @@ app.get('/api/market', requireAdmin, async (req, res) => {
   } catch (e) { res.json({ success: false, error: publicError(e) }); }
 });
 // Alertes de variation : carte suivie ou manquante d'un objectif dont la cote (fiable) a bougé de
-// plus de 15 % sur 7 jours. Message privé Discord au compte renseigné (Alertes Vinted > Ton ID
-// Discord), au plus une fois par carte et par semaine. Après chaque calcul complet des cotes.
+// plus de 15 % sur 7 jours, au plus une fois par carte et par semaine. Après chaque calcul complet
+// des cotes. 10 déc. 2026 : postées dans le salon #cotes-qui-bougent (retrouvé par son nom, comme
+// les rapports par série ; créé par deploy/preparer-discord.js), à défaut #seuils-de-prix, et plus
+// en message privé. Sans salon trouvé, rien n'est marqué envoyé : l'alerte repartira au calcul suivant.
 db.run(`CREATE TABLE IF NOT EXISTS market_alerts_sent (card_key TEXT PRIMARY KEY, at INTEGER NOT NULL, trend REAL)`);
+const MARKET_ALERT_CHANNELS = ['cotes-qui-bougent', 'seuils-de-prix'];
+async function marketAlertChannel() {
+  const n = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  const channels = cachedChannels.length ? cachedChannels : await refreshChannels();
+  for (const name of MARKET_ALERT_CHANNELS) {
+    const c = channels.find(ch => ch.type === 0 && n(ch.name) === n(name));
+    if (c) return discordClient.channels.fetch(c.id).catch(() => null);
+  }
+  return null;
+}
 async function sendMarketAlerts() {
   if (!discordClient || !discordReady) return;
-  const users = await dbAll(`SELECT c.user_id, c.discord_user_id FROM vinted_ping_config c JOIN users u ON u.id = c.user_id WHERE u.role = 'admin'`);
+  const users = await dbAll(`SELECT id AS user_id FROM users WHERE role = 'admin'`);
   for (const u of users) {
     // Cartes à surveiller : suivies + manquantes des objectifs
     const wanted = [];
@@ -8977,7 +8989,7 @@ async function sendMarketAlerts() {
     }
     if (!wanted.length) continue;
     const cotes = await cardCotesFor(wanted.map(w => w.c));
-    const lines = [], seen = new Set();
+    const lines = [], seen = new Set(), sent = [];
     for (let i = 0; i < wanted.length; i++) {
       const w = wanted[i], k = cotes[i];
       const s = w.variant === 'Normale' ? k?.price : k?.variants?.[w.variant];
@@ -8987,14 +8999,16 @@ async function sendMarketAlerts() {
       seen.add(key);
       const last = await dbGet('SELECT at FROM market_alerts_sent WHERE card_key = ?', [key]);
       if (last && Date.now() - last.at < MARKET_ALERT_REPEAT_MS) continue;
-      await dbRun('INSERT OR REPLACE INTO market_alerts_sent (card_key, at, trend) VALUES (?,?,?)', [key, Date.now(), s.trend7]);
+      sent.push([key, s.trend7]);
       lines.push(`${s.trend7 > 0 ? '📈' : '📉'} **${w.c.card_name} ${w.c.card_number}**${w.variant !== 'Normale' ? ' (' + w.variant + ')' : ''} · ${w.c.set_name} : ${s.trend7 > 0 ? '+' : ''}${String(s.trend7).replace('.', ',')} % sur 7 j, cote ${dEur(s.median)} (${w.why})`);
     }
     if (!lines.length) continue;
     try {
-      const user = await discordClient.users.fetch(u.discord_user_id);
-      await user.send(dCut(`**Cotes qui bougent** (plus de ${MARKET_ALERT_PCT} % sur 7 jours)\n` + lines.join('\n')));
-      console.log(`📈 Alertes de variation : ${lines.length} carte(s) envoyée(s)`);
+      const channel = await marketAlertChannel();
+      if (!channel) { console.warn(`alertes de variation : aucun salon #${MARKET_ALERT_CHANNELS.join(' ni #')} sur le serveur, ${lines.length} carte(s) non envoyée(s)`); return; }
+      await channel.send(dCut(`**Cotes qui bougent** (plus de ${MARKET_ALERT_PCT} % sur 7 jours)\n` + lines.join('\n')));
+      for (const [key, trend] of sent) await dbRun('INSERT OR REPLACE INTO market_alerts_sent (card_key, at, trend) VALUES (?,?,?)', [key, Date.now(), trend]);
+      console.log(`📈 Alertes de variation : ${lines.length} carte(s) envoyée(s) dans #${channel.name}`);
     } catch (e) { console.error('alertes de variation:', e.message); }
   }
 }

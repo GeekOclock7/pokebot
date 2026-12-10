@@ -39,6 +39,7 @@ const STRUCTURE = [
     { nom: 'bonnes-affaires', sujet: 'Annonces Vinted gardées (salon définitif du bouton « Transférer »).' },
     { nom: 'restock',         sujet: 'Retours en stock des boutiques surveillées (Radar).' },
     { nom: 'seuils-de-prix',  sujet: 'Cartes suivies passées sous ou au-dessus du seuil choisi.' },
+    { nom: 'cotes-qui-bougent', sujet: 'Cartes suivies ou manquantes des objectifs dont la cote bouge de plus de 15 % sur 7 jours.' },
     { nom: 'rappels-ventes',  sujet: 'Rappels pour relancer tes annonces Vinted (bouton « Fait »).' },
   ]},
   { categorie: 'ANALYSES', acces: 'lecture', salons: [
