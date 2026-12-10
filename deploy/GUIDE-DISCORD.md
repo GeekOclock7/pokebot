@@ -15,6 +15,7 @@ Ce guide part de ton serveur Discord existant. Tu ne perds rien : on ajoute seul
 | Annonces gardées avec **📤 Transférer** | Veille > Alertes Vinted, « salon définitif » |
 | Retours en stock (Radar) | Veille > Radar restock, champ « Salon Discord » de chaque boutique |
 | Seuils de prix des cartes suivies (sous le min, au-dessus du max) | Veille > Cartes suivies, salon de chaque carte |
+| Cotes qui bougent (cartes suivies et manquantes des objectifs, plus de 15 % sur 7 jours) | Automatique : salon nommé `#cotes-qui-bougent`, à défaut `#seuils-de-prix` |
 | Rappels pour relancer tes annonces (bouton **✅ Fait**) | Mes cartes > Mes ventes, rappels, « Salon Discord » |
 | Analyses de prix (bouton « Envoyer sur Discord ») | Menu du compte > Réglages > Discord |
 | Analyses programmées | Veille > Analyses programmées, salon de chaque tâche |
@@ -34,6 +35,7 @@ Garde tes salons actuels. Ajoute seulement les catégories et salons qui manquen
 - `#bonnes-affaires` : celles que tu gardes avec 📤 Transférer (salon définitif).
 - `#restock` : retours en stock du Radar.
 - `#seuils-de-prix` : cartes suivies qui passent un seuil.
+- `#cotes-qui-bougent` : cartes suivies ou manquantes des objectifs dont la cote bouge de plus de 15 % sur 7 jours (trouvé par son nom, rien à régler sur le site).
 - `#rappels-ventes` : rappels pour relancer tes annonces Vinted.
 
 **ANALYSES** (Membre lit)

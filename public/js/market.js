@@ -3,7 +3,8 @@
    recalculé une fois par heure au plus) : hausses et baisses sur 7 et 30 jours (cotes fiables,
    5 ventes ou plus), cartes et séries les plus vendues sur 30 jours, cartes qui se vendent le plus
    vite. Les alertes de variation (cartes suivies et manquantes des objectifs, plus de 15 % sur
-   7 jours) partent en message privé Discord après le calcul des cotes de la nuit. */
+   7 jours) sont postées dans le salon Discord #cotes-qui-bougent (à défaut #seuils-de-prix)
+   après le calcul des cotes de la nuit. */
 
 let _market = { data: null, period: '7', loading: false };
 
@@ -42,7 +43,7 @@ function renderMarketTab() {
   const up = p === '7' ? d.up7 : d.up30, down = p === '7' ? d.down7 : d.down30;
   const list = (xs, fn, empty) => xs.length ? xs.map(fn).join('') : `<div class="acc-empty">${empty}</div>`;
   const trendRow = c => _mkCard(c, `${_mkTrend(c.trend)}<span class="ct-sub">${ctEur(c.median)} · ${c.count} ventes</span>`);
-  el.innerHTML = head + `<div class="ct-sub" style="margin:-4px 0 14px">Tendances calculées sur les cotes fiables (confiance haute ou moyenne, 5 ventes ou plus, 2 € ou plus) et sur les ventes déjà en base. ${d.reliable} cartes ont une cote fiable. Mis à jour à ${when}, au plus une fois par heure. Les cartes suivies et celles qui manquent à tes objectifs qui bougent de plus de 15 % sur 7 jours t'arrivent en message privé Discord.</div>
+  el.innerHTML = head + `<div class="ct-sub" style="margin:-4px 0 14px">Tendances calculées sur les cotes fiables (confiance haute ou moyenne, 5 ventes ou plus, 2 € ou plus) et sur les ventes déjà en base. ${d.reliable} cartes ont une cote fiable. Mis à jour à ${when}, au plus une fois par heure. Les cartes suivies et celles qui manquent à tes objectifs qui bougent de plus de 15 % sur 7 jours sont postées dans le salon Discord #cotes-qui-bougent.</div>
     <div class="goal-filters" style="margin-bottom:12px">
       <button class="goal-filter-btn ${p === '7' ? 'active' : ''}" onclick="_market.period='7';renderMarketTab()">7 jours</button>
       <button class="goal-filter-btn ${p === '30' ? 'active' : ''}" onclick="_market.period='30';renderMarketTab()">30 jours</button>
