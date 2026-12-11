@@ -851,11 +851,14 @@ db.run(`CREATE TABLE IF NOT EXISTS goal_cards (
 // Ancien onglet « Mes tableaux » (5 nov. 2026), remplacé par Mon stock le 5 déc. : tables vides
 // sur le Pi au 10 déc., supprimées (décision du 11 déc.). Une suppression de table échoue
 // (SQLITE_LOCKED) si une lecture est en cours au même moment : on réessaie, et au pire au prochain démarrage.
-// Par prudence, rien n'est supprimé si une ligne a été saisie (autre copie de prices.db par exemple).
+// Par prudence, rien n'est supprimé si une ligne a été saisie ou un tableau renommé (autre copie de prices.db par exemple).
 async function dropOldSheetTables(attempt = 1) {
   try {
-    const rows = await dbGet('SELECT COUNT(*) AS n FROM perso_sheet').then(r => r.n, () => 0);
-    if (rows > 0) return console.warn(`⚠️ « Mes tableaux » : ${rows} ligne(s) en base, tables gardées (à migrer ou supprimer à la main)`);
+    // Compte impossible : table absente (installation neuve, rien à faire) ou base occupée (on réessaie).
+    const count = sql => dbGet(sql).then(r => r.n, e => { if (/no such table/.test(e.message)) return 0; throw e; });
+    const rows = await count('SELECT COUNT(*) AS n FROM perso_sheet');
+    const named = await count("SELECT COUNT(*) AS n FROM perso_sheets WHERE name != 'Mon tableau'");
+    if (rows > 0 || named > 0) return console.warn(`⚠️ « Mes tableaux » : ${rows} ligne(s), ${named} tableau(x) renommé(s) en base, tables gardées (à migrer ou supprimer à la main)`);
     await dbRun('DROP TABLE IF EXISTS perso_sheet');
     await dbRun('DROP TABLE IF EXISTS perso_sheets');
   } catch (e) {
