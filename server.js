@@ -849,8 +849,18 @@ db.run(`CREATE TABLE IF NOT EXISTS goal_cards (
   db.run(`ALTER TABLE goal_cards ADD COLUMN card_release_date TEXT`, () => {});
 });
 // Ancien onglet « Mes tableaux » (5 nov. 2026), remplacé par Mon stock le 5 déc. : tables vides
-// sur le Pi au 10 déc., supprimées (décision du 11 déc.).
-db.run('DROP TABLE IF EXISTS perso_sheet', () => db.run('DROP TABLE IF EXISTS perso_sheets', () => {}));
+// sur le Pi au 10 déc., supprimées (décision du 11 déc.). Une suppression de table échoue
+// (SQLITE_LOCKED) si une lecture est en cours au même moment : on réessaie, et au pire au prochain démarrage.
+async function dropOldSheetTables(attempt = 1) {
+  try {
+    await dbRun('DROP TABLE IF EXISTS perso_sheet');
+    await dbRun('DROP TABLE IF EXISTS perso_sheets');
+  } catch (e) {
+    if (attempt < 5) setTimeout(() => dropOldSheetTables(attempt + 1), 30000);
+    else console.error('suppression des tables « Mes tableaux »:', e.message);
+  }
+}
+setTimeout(() => dropOldSheetTables(), 60000);
 db.run(`CREATE TABLE IF NOT EXISTS goal_snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   goal_id INTEGER NOT NULL,
@@ -3636,12 +3646,6 @@ function wordOrSynonymPresent(normTitle, word) {
   const syns = WORD_SYNONYMS[word];
   return syns ? syns.some(s => tokenPresent(normTitle, s)) : false;
 }
-// Ancienne règle (bout de mot), gardée pour repérer une seule fois les ventes rattachées à tort
-function wordOrSynonymPresentLoose(normTitle, word) {
-  if (normTitle.includes(word)) return true;
-  const syns = WORD_SYNONYMS[word];
-  return syns ? syns.some(s => normTitle.includes(s)) : false;
-}
 
 // Vérifie que le titre de l'annonce contient bien le nom de la carte (tous les
 // mots significatifs, synonymes inclus) et, si précisé, le bon numéro — filtre
@@ -3700,70 +3704,6 @@ function titleMatchesCard(title, cardName, cardNumber) {
   }
   return true;
 }
-
-// Nom de la carte dans le titre, règle stricte (mot entier) ou ancienne règle (bout de mot)
-function nameInTitle(title, cardName, loose = false) {
-  const normTitle = normalizeForMatch(title);
-  const all = normalizeForMatch(cardName).split(' ').filter(Boolean);
-  if (loose) return all.filter(w => w.length >= 2).every(w => wordOrSynonymPresentLoose(normTitle, w));
-  const words = all.some(w => w.length >= 2) ? all.filter(w => w.length >= 2) : all;
-  return words.every(w => wordOrSynonymPresent(normTitle, w));
-}
-// Repassage UNIQUE (9 déc. 2026) : ventes et annonces rattachées à une carte alors que le titre ne
-// contient son nom qu'en bout de mot (« Mewtwo » pour Mew, « Pikachu 21/30 » pour N). Ventes
-// retirées de la cote (Remettre possible depuis la fiche), annonces écartées. Une fois, au calme.
-const NAME_EXACT_FLAG = path.join(__dirname, '.nom-exact-20261209');
-setTimeout(async () => {
-  if (fs.existsSync(NAME_EXACT_FLAG)) return;
-  try {
-    const wrong = r => r.title && !nameInTitle(r.title, r.card_name) && !nameInTitle(r.title, translateCardName(r.card_name))
-      && (nameInTitle(r.title, r.card_name, true) || nameInTitle(r.title, translateCardName(r.card_name), true));
-    const sales = await dbBgAll(`SELECT id, card_name, title, price FROM sold_items WHERE (excluded IS NULL OR excluded = 0) AND (manual IS NULL OR manual = 0)`);
-    let nSales = 0;
-    for (let i = 0; i < sales.length; i++) {
-      if (i % 300 === 0) await yieldLoop();
-      const r = sales[i];
-      if (!wrong(r)) continue;
-      await dbRun('UPDATE sold_items SET excluded = 1 WHERE id = ?', [r.id]);
-      nSales++;
-      console.log(`🚫 Vente retirée (nom) : "${r.card_name}" ${Number(r.price).toFixed(2)} € — ${r.title}`);
-    }
-    const listings = await dbBgAll(`SELECT id, card_name, title FROM tracked_listings WHERE status IN ('active', 'sold') AND (manual IS NULL OR manual = 0)`);
-    let nList = 0;
-    for (let i = 0; i < listings.length; i++) {
-      if (i % 300 === 0) await yieldLoop();
-      const r = listings[i];
-      if (!wrong(r)) continue;
-      await dbRun("UPDATE tracked_listings SET status = 'rejected', reject_reason = ? WHERE id = ?", ['autre carte (nom)', r.id]);
-      nList++;
-    }
-    fs.writeFileSync(NAME_EXACT_FLAG, new Date().toISOString());
-    if (nSales) { _pricesSetCache.clear(); _cardCotesFullNeeded = true; }
-    console.log(`✅ Repassage des noms : ${nSales} vente(s) retirée(s) de la cote sur ${sales.length}, ${nList} annonce(s) écartée(s) sur ${listings.length}`);
-  } catch (e) { console.error('repassage des noms:', e.message); }
-}, 9 * 60000);
-
-// Repassage UNIQUE (9 déc. 2026) : annonces eBay en cours de cartes du catalogue FR dont le titre dit
-// clairement une autre langue (« Carte Pokemon Japonaise ») : écartées du suivi, de l'indicatif et des
-// bonnes affaires. Les cartes hors catalogue (jamais sorties en FR) ne sont pas touchées.
-const FOREIGN_CLEAN_FLAG = path.join(__dirname, '.langue-etrangere-20261209');
-setTimeout(async () => {
-  if (fs.existsSync(FOREIGN_CLEAN_FLAG)) return;
-  try {
-    const rows = await dbBgAll(`SELECT t.id, t.title FROM tracked_listings t
-                                JOIN auto_series_cards c ON c.card_name = t.card_name AND c.card_number = t.card_number
-                                WHERE t.status = 'active' AND (t.manual IS NULL OR t.manual = 0)`);
-    let n = 0;
-    for (let i = 0; i < rows.length; i++) {
-      if (i % 500 === 0) await yieldLoop();
-      if (!isForeignTitle(` ${String(rows[i].title || '').toLowerCase()} `)) continue;
-      await dbRun("UPDATE tracked_listings SET status = 'rejected', reject_reason = ? WHERE id = ?", ['langue étrangère', rows[i].id]);
-      n++;
-    }
-    fs.writeFileSync(FOREIGN_CLEAN_FLAG, new Date().toISOString());
-    console.log(`✅ Annonces en langue étrangère : ${n} écartée(s) sur ${rows.length} annonces en cours`);
-  } catch (e) { console.error('repassage langue étrangère:', e.message); }
-}, 11 * 60000);
 
 // "🟢 Bonne affaire — 72 % de la médiane eBay 90 j (58,14 €, 8 ventes)"
 function formatVerdictLine(v) {
@@ -4159,160 +4099,6 @@ async function suspiciouslyCheap(row) {
   const med = (await getCote(row.card_name, row.card_number).catch(() => null))?.raw?.estimate?.median;
   return !!(med && row.price > 0 && row.price < 0.4 * med);
 }
-// Repassage UNIQUE (22 nov. 2026) des ventes écartées « photo différente » dont le titre porte le
-// numéro complet exact : réintégrées (la photo était le dernier contrôle), sauf prix < 40 % de la cote.
-const PHOTO_NUM_REEVAL_FLAG = path.join(__dirname, '.photo-numero-reeval-20261122');
-async function reevalPhotoRejectsWithNumber() {
-  if (fs.existsSync(PHOTO_NUM_REEVAL_FLAG)) return;
-  const rows = await dbAll(`SELECT * FROM tracked_listings WHERE status = 'rejected' AND reject_reason LIKE 'photo différente%'
-                            AND (manual IS NULL OR manual = 0)`);
-  let restored = 0, kept = 0;
-  for (const row of rows) {
-    await yieldLoop();
-    if (!titleHasFullNumber(row.title, row.card_number) || await suspiciouslyCheap(row)) { kept++; continue; }
-    await dbRun("UPDATE tracked_listings SET status = 'sold', reject_reason = NULL WHERE id = ?", [row.id]);
-    await dbRun(`INSERT OR IGNORE INTO sold_items (card_name, card_number, title, price, currency, sold_date, link, img, condition, country, source)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      [row.card_name, row.card_number || '', row.title || '', row.price, row.currency || '€', ddmmyyyy(row.sold_at || Date.now()), row.url, row.image || '', row.condition || '', 'FR', detSaleSource(row)]);
-    await dbRun('UPDATE sold_items SET excluded = 0 WHERE (link = ? OR link GLOB ?) AND card_name = ?', [row.url, row.url + '#v*', row.card_name]);
-    restored++;
-  }
-  fs.writeFileSync(PHOTO_NUM_REEVAL_FLAG, JSON.stringify({ at: new Date().toISOString(), restored, kept }));
-  if (restored) invalidatePricesCache();
-  console.log(`📷 Ventes écartées par la photo mais au numéro exact : ${restored} réintégrée(s), ${kept} laissée(s) écartée(s)`);
-}
-setTimeout(() => reevalPhotoRejectsWithNumber().catch(e => console.error('repassage photo/numéro:', e.message)), 8 * 60000);
-
-// Repassage UNIQUE (21 oct. 2026) des ventes écartées « photo différente (X %) » avec la
-// nouvelle comparaison (carte entière, image-match.js). La photo était le dernier contrôle de
-// saleRejectReason : tous les autres (gradée, langue, numéro…) étaient déjà passés. Une vente
-// toutes les 20 s ; référence TCGdex indisponible → réessayée 2 fois puis laissée écartée.
-const PHOTO_REEVAL_FLAG = path.join(__dirname, '.photo-reeval-20261021');
-let _photoReevalQueue = null, _photoReevalBusy = false;
-const _photoReevalStats = { checked: 0, restored: 0, still: 0, noRef: 0 }, _photoReevalTries = new Map();
-async function reevalNextPhotoReject() {
-  if (_photoReevalBusy || fs.existsSync(PHOTO_REEVAL_FLAG)) return;
-  _photoReevalBusy = true;
-  try {
-    if (_photoReevalQueue === null) {
-      // Tous les scores (choix du user) : 17 % et 27 % passaient aussi à 100 % au test
-      _photoReevalQueue = (await dbAll(`SELECT id FROM tracked_listings WHERE status = 'rejected'
-        AND reject_reason LIKE 'photo différente%' AND (manual IS NULL OR manual = 0) ORDER BY id`)).map(r => r.id);
-      console.log(`📷 Repassage des ventes écartées « photo différente » : ${_photoReevalQueue.length} à revoir`);
-    }
-    const id = _photoReevalQueue.shift();
-    if (id === undefined) {
-      fs.writeFileSync(PHOTO_REEVAL_FLAG, new Date().toISOString());
-      const st = _photoReevalStats;
-      console.log(`✅ Repassage photo terminé : ${st.checked} revue(s), ${st.restored} réintégrée(s), ${st.still} toujours écartée(s), ${st.noRef} sans image de référence`);
-      return;
-    }
-    const row = await dbGet('SELECT * FROM tracked_listings WHERE id = ?', [id]);
-    if (!row || row.status !== 'rejected' || !row.image) return;
-    const ref = await getCardImageUrl(row.card_name, row.card_number, translateCardName(row.card_name)).catch(() => null);
-    if (!ref) {
-      const n = (_photoReevalTries.get(id) || 0) + 1;
-      _photoReevalTries.set(id, n);
-      if (n < 3) _photoReevalQueue.push(id); else _photoReevalStats.noRef++;
-      return;
-    }
-    const photo = String(row.image).replace(/(i\.ebayimg\.com\/.*\/s-l)\d+\./, '$1500.');
-    const sim = await withTimeout(imageSimilarity(ref, photo), 60000, 'photo').catch(() => null);
-    _photoReevalStats.checked++;
-    if (sim !== null && sim < PHOTO_MIN_SIMILARITY) {
-      await dbRun('UPDATE tracked_listings SET reject_reason = ? WHERE id = ?', [`photo différente (${sim} %)`, row.id]);
-      _photoReevalStats.still++;
-      return;
-    }
-    await dbRun("UPDATE tracked_listings SET status = 'sold', reject_reason = NULL WHERE id = ?", [row.id]);
-    await dbRun(`INSERT OR IGNORE INTO sold_items (card_name, card_number, title, price, currency, sold_date, link, img, condition, country, source)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      [row.card_name, row.card_number || '', row.title || '', row.price, row.currency || '€', ddmmyyyy(row.sold_at || Date.now()), row.url, row.image || '', row.condition || '', 'FR', detSaleSource(row)]);
-    await dbRun('UPDATE sold_items SET excluded = 0 WHERE (link = ? OR link GLOB ?) AND card_name = ?', [row.url, row.url + '#v*', row.card_name]);
-    _photoReevalStats.restored++;
-    console.log(`📷 Vente réintégrée : "${row.card_name}" ${Number(row.price).toFixed(2)} € (photo ${sim === null ? 'non comparable' : sim + ' %'})`);
-  } catch (e) { console.error('repassage photo:', e.message); }
-  finally { _photoReevalBusy = false; }
-}
-setTimeout(() => setInterval(reevalNextPhotoReject, 20000), 6 * 60000);
-
-// Repassage UNIQUE (8 nov. 2026) des ventes écartées « langue : FR / French » à cause du
-// champ Langue mal lu. Chaque vente repasse les contrôles (sans ce champ) ; une toutes les 20 s.
-const LANG_FR_REEVAL_FLAG = path.join(__dirname, '.langue-fr-reeval-20261108');
-let _langFrQueue = null, _langFrBusy = false;
-const _langFrStats = { restored: 0, still: 0 };
-async function reevalNextLangFrReject() {
-  if (_langFrBusy || fs.existsSync(LANG_FR_REEVAL_FLAG)) return;
-  _langFrBusy = true;
-  try {
-    if (_langFrQueue === null) {
-      _langFrQueue = (await dbAll(`SELECT id, reject_reason FROM tracked_listings WHERE status = 'rejected'
-        AND reject_reason LIKE 'langue : %' AND (manual IS NULL OR manual = 0) ORDER BY id`))
-        .filter(r => isFrenchLangAspect(r.reject_reason.slice('langue : '.length))).map(r => r.id);
-      console.log(`🔁 Repassage des ventes écartées « langue : FR » : ${_langFrQueue.length} à revoir`);
-    }
-    const id = _langFrQueue.shift();
-    if (id === undefined) {
-      fs.writeFileSync(LANG_FR_REEVAL_FLAG, new Date().toISOString());
-      console.log(`✅ Repassage « langue : FR » terminé : ${_langFrStats.restored} réintégrée(s), ${_langFrStats.still} toujours écartée(s)`);
-      return;
-    }
-    const row = await dbGet('SELECT * FROM tracked_listings WHERE id = ?', [id]);
-    if (!row || row.status !== 'rejected') return;
-    const reason = await saleRejectReason(row, {}).catch(() => null);
-    if (reason) {
-      await dbRun('UPDATE tracked_listings SET reject_reason = ? WHERE id = ?', [reason, row.id]);
-      _langFrStats.still++;
-      return;
-    }
-    await dbRun("UPDATE tracked_listings SET status = 'sold', reject_reason = NULL WHERE id = ?", [row.id]);
-    await dbRun(`INSERT OR IGNORE INTO sold_items (card_name, card_number, title, price, currency, sold_date, link, img, condition, country, source)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      [row.card_name, row.card_number || '', row.title || '', row.price, row.currency || '€', ddmmyyyy(row.sold_at || Date.now()), row.url, row.image || '', row.condition || '', 'FR', detSaleSource(row)]);
-    await dbRun('UPDATE sold_items SET excluded = 0 WHERE (link = ? OR link GLOB ?) AND card_name = ?', [row.url, row.url + '#v*', row.card_name]);
-    _langFrStats.restored++;
-    console.log(`🔁 Vente réintégrée (langue FR) : "${row.card_name}" ${Number(row.price).toFixed(2)} €`);
-  } catch (e) { console.error('repassage langue FR:', e.message); }
-  finally { _langFrBusy = false; }
-}
-setTimeout(() => setInterval(reevalNextLangFrReject, 20000), 4 * 60000);
-
-// Repassage UNIQUE (21 oct. 2026) des ventes Vinted retenues dont le titre n'a pas de numéro, avec la
-// nouvelle règle (carte seule de ce nom dans sa série, sinon photo ≥ 60 %). Une vente toutes les 20 s.
-const NONUM_REEVAL_FLAG = path.join(__dirname, '.vinted-sans-numero-20261021');
-let _nonumQueue = null, _nonumBusy = false;
-const _nonumStats = { checked: 0, rejected: 0 };
-async function reevalNextNonumSale() {
-  if (_nonumBusy || fs.existsSync(NONUM_REEVAL_FLAG)) return;
-  _nonumBusy = true;
-  try {
-    if (_nonumQueue === null) {
-      const rows = await dbAll(`SELECT id, title, card_number FROM tracked_listings WHERE source = 'vinted' AND status = 'sold'
-                                AND (manual IS NULL OR manual = 0) AND card_number != ''`);
-      _nonumQueue = rows.filter(r => !vintedTitleHasNumber(r.title, r.card_number)).map(r => r.id);
-      console.log(`🔢 Repassage des ventes Vinted sans numéro dans le titre : ${_nonumQueue.length} à revoir`);
-    }
-    const id = _nonumQueue.shift();
-    if (id === undefined) {
-      fs.writeFileSync(NONUM_REEVAL_FLAG, new Date().toISOString());
-      console.log(`✅ Repassage Vinted sans numéro terminé : ${_nonumStats.checked} revue(s), ${_nonumStats.rejected} écartée(s)`);
-      return;
-    }
-    const row = await dbGet(`SELECT * FROM tracked_listings WHERE id = ? AND status = 'sold'`, [id]);
-    if (!row || !await nameAmbiguousInSet(row.card_name, row.card_number)) return;
-    _nonumStats.checked++;
-    const sim = await withTimeout(photoSimilarityFor(row), 60000, 'photo').catch(() => null);
-    if (sim !== null && sim >= PHOTO_STRICT_SIMILARITY) return;
-    const reason = `numéro absent, plusieurs « ${row.card_name} » dans la série (photo ${sim === null ? 'non comparable' : sim + ' %'})`;
-    await dbRun("UPDATE tracked_listings SET status = 'rejected', reject_reason = ? WHERE id = ?", [reason, row.id]);
-    await dbRun('UPDATE sold_items SET excluded = 1 WHERE (link = ? OR link GLOB ?) AND card_name = ? AND (manual IS NULL OR manual = 0)', [row.url, row.url + '#v*', row.card_name]);
-    _nonumStats.rejected++;
-    console.log(`🚫 Vente Vinted écartée : "${row.card_name}" ${Number(row.price).toFixed(2)} € — ${row.title} (${reason})`);
-  } catch (e) { console.error('repassage Vinted sans numéro:', e.message); }
-  finally { _nonumBusy = false; }
-}
-setTimeout(() => setInterval(reevalNextNonumSale, 20000), 8 * 60000);
-
 async function recordListingSale(row, price, soldAt, source, aspects = {}, condition = '', bestOffer = false) {
   condition = condition || row.condition || '';
   const reason = await saleRejectReason({ ...row, condition }, aspects);
@@ -4330,28 +4116,6 @@ async function recordListingSale(row, price, soldAt, source, aspects = {}, condi
   );
   if (r.changes) { console.log(`💰 Vente ${source} : "${row.card_name}" ${price.toFixed(2)} €`); invalidatePricesCache(row.card_number || ''); }
 }
-
-// Repassage UNIQUE (9 déc. 2026) : ventes écartées « prix élevé, langue non confirmée » alors que le prix
-// était comparé à la cote de la version normale (1re édition, Reverse…). Relues avec la nouvelle règle
-// (cote de la même version) ; gardées si plus rien ne les écarte. Une fois, 8 min après le démarrage.
-const PRICE_VARIANT_FLAG = path.join(__dirname, '.prix-eleve-version-20261209');
-setTimeout(async () => {
-  if (fs.existsSync(PRICE_VARIANT_FLAG)) return;
-  try {
-    const rows = await dbAll(`SELECT * FROM tracked_listings WHERE status = 'rejected' AND (manual IS NULL OR manual = 0)
-                              AND reject_reason LIKE 'prix élevé%' AND sold_at > ?`, [Date.now() - 90 * 86400000]);
-    let kept = 0;
-    for (const row of rows) {
-      if (variantOf(row.title || '') === 'Normale') continue;
-      await yieldLoop();
-      await recordListingSale(row, row.price, row.sold_at, row.source === 'vinted' ? 'vinted' : row.end_time ? 'ebay-enchere' : 'ebay-achat');
-      const after = await dbGet('SELECT status FROM tracked_listings WHERE id = ?', [row.id]);
-      if (after?.status === 'sold') kept++;
-    }
-    fs.writeFileSync(PRICE_VARIANT_FLAG, JSON.stringify({ at: new Date().toISOString(), checked: rows.length, kept }));
-    console.log(`🔁 Ventes « prix élevé » d'une autre version relues : ${kept} gardée(s) sur ${rows.length}`);
-  } catch (e) { console.error('repassage prix élevé / version:', e.message); }
-}, 8 * 60000);
 
 // Annonces Vinted de la carte (hors gradées et hors langues étrangères), quel que soit le prix max de l'alerte
 async function recordVintedListings(w, items) {
@@ -4375,107 +4139,12 @@ function withTimeout(promise, ms, label) {
 // Vérification des ventes Vinted : une annonce toutes les 5 min (≈ 290/jour), jamais
 // en même temps qu'une recherche de la veille Vinted (un seul Chromium à la fois).
 let _vintedSalesChecking = false;
-// Relecture UNIQUE (20 oct. 2026) des annonces Vinted classées « supprimées » avant la
-// correction : une vente passait pour une suppression. Même rythme que la revérification
-// (elle prend sa place, une annonce par tour), fichier repère une fois terminée.
-const VINTED_RECHECK_FLAG = path.join(__dirname, '.vinted-gone-recheck-20261020');
-let _vintedGoneQueue = null;
-const _vintedGoneStats = { sold: 0, removed: 0, back: 0, other: 0 };
-async function nextVintedGoneRow() {
-  if (fs.existsSync(VINTED_RECHECK_FLAG)) return null;
-  if (_vintedGoneQueue === null) {
-    _vintedGoneQueue = (await dbAll(`SELECT id FROM tracked_listings WHERE source = 'vinted' AND status = 'gone'
-                                     AND (reject_reason IS NULL OR reject_reason != 'relu-20oct')`)).map(r => r.id);
-    console.log(`🔁 Relecture des annonces Vinted classées supprimées : ${_vintedGoneQueue.length} à relire`);
-  }
-  while (_vintedGoneQueue.length) {
-    const row = await dbGet(`SELECT * FROM tracked_listings WHERE id = ? AND status = 'gone'`, [_vintedGoneQueue.shift()]);
-    if (row) return row;
-  }
-  fs.writeFileSync(VINTED_RECHECK_FLAG, new Date().toISOString());
-  const st = _vintedGoneStats;
-  console.log(`✅ Relecture Vinted terminée : ${st.sold} vendue(s) récupérée(s), ${st.removed} vraiment supprimée(s), ${st.back} encore en vente (remise(s) en suivi), ${st.other} autre(s)`);
-  return null;
-}
-async function recheckVintedGone(row) {
-  _vintedPagePrice.delete(row.url);
-  const status = await withTimeout(checkVintedItemLight(row.url), 45000, 'relecture Vinted').catch(() => null);
-  if (status) row = await refreshVintedRowPrice(row);
-  console.log(`🔁 Relecture Vinted "${row.card_name}" : ${status || 'échec'}`);
-  if (status === 'sold') {
-    // vendue entre le dernier passage « en vente » et le classement en supprimée
-    await recordListingSale(row, row.price, row.checked_at || row.last_seen || Date.now(), 'vinted');
-    _vintedGoneStats.sold++;
-  } else if (status === 'removed') {
-    await dbRun("UPDATE tracked_listings SET reject_reason = 'relu-20oct' WHERE id = ?", [row.id]);
-    _vintedGoneStats.removed++;
-  } else if (status === 'available' || status === 'maybe-sold') {
-    await dbRun("UPDATE tracked_listings SET status = 'active', checked_at = ?, nobuy_since = ? WHERE id = ?",
-                [Date.now(), status === 'maybe-sold' ? Date.now() : null, row.id]);
-    _vintedGoneStats.back++;
-  } else {
-    await dbRun("UPDATE tracked_listings SET reject_reason = 'relu-20oct' WHERE id = ?", [row.id]);
-    _vintedGoneStats.other++;
-  }
-}
-
-// ── Repassage UNIQUE (20 oct. 2026) des ventes retenues des 30 derniers jours avec les
-// règles renforcées (gradées, langue, prix élevé douteux). Les décisions manuelles sont
-// respectées. eBay : d'après le titre, tout de suite ; Vinted : page relue (description),
-// une annonce par tour de la revérification Vinted. Fichier repère à la fin.
-const SALES_REEVAL_FLAG = path.join(__dirname, '.sales-reeval-20261020-v2');
-let _reevalVintedQueue = null;
-let _reevalReady = false; // la file Vinted n'est lue qu'une fois remplie et la partie eBay finie
-const _reevalStats = { checked: 0, rejected: 0, examples: [] };
-async function reevalReject(row, reason) {
-  await dbRun("UPDATE tracked_listings SET status = 'rejected', reject_reason = ? WHERE id = ?", [reason, row.id]);
-  await dbRun('UPDATE sold_items SET excluded = 1 WHERE (link = ? OR link GLOB ?) AND card_name = ? AND (manual IS NULL OR manual = 0)', [row.url, row.url + '#v*', row.card_name]);
-  _reevalStats.rejected++;
-  if (_reevalStats.examples.length < 8) _reevalStats.examples.push(`${row.card_name} ${row.price} € (${reason})`);
-  console.log(`🚫 Repassage : "${row.card_name}" ${Number(row.price).toFixed(2)} € écartée (${reason})`);
-}
-async function startSalesReeval() {
-  if (fs.existsSync(SALES_REEVAL_FLAG) || _reevalVintedQueue !== null) return;
-  const since = 0; // toutes les ventes retenues (les ventes Vinted relues peuvent dater de plus de 30 j)
-  const rows = await dbAll(`SELECT * FROM tracked_listings WHERE status = 'sold' AND (manual IS NULL OR manual = 0) AND sold_at >= ?`, [since]);
-  _reevalVintedQueue = rows.filter(r => r.source === 'vinted').map(r => r.id);
-  for (const row of rows) {
-    if (row.source === 'vinted') continue;
-    _reevalStats.checked++;
-    const reason = await saleRejectReason(row, {}).catch(() => null);
-    if (reason) await reevalReject(row, reason);
-  }
-  _reevalReady = true;
-  console.log(`🔁 Repassage des ventes : ${rows.length - _reevalVintedQueue.length} eBay vérifiées, ${_reevalVintedQueue.length} Vinted à relire`);
-}
-setTimeout(() => startSalesReeval().catch(e => console.error('repassage ventes:', e.message)), 90 * 1000);
-async function nextReevalVintedRow() {
-  if (!_reevalReady || !_reevalVintedQueue || fs.existsSync(SALES_REEVAL_FLAG)) return null;
-  while (_reevalVintedQueue.length) {
-    const row = await dbGet(`SELECT * FROM tracked_listings WHERE id = ? AND status = 'sold' AND (manual IS NULL OR manual = 0)`, [_reevalVintedQueue.shift()]);
-    if (row) return row;
-  }
-  fs.writeFileSync(SALES_REEVAL_FLAG, new Date().toISOString());
-  console.log(`✅ Repassage des ventes terminé : ${_reevalStats.checked} vérifiées, ${_reevalStats.rejected} écartée(s)${_reevalStats.examples.length ? ' — ex. ' + _reevalStats.examples.join(' ; ') : ''}`);
-  return null;
-}
-
 let _vintedExpireAt = 0;
 async function checkVintedSales() {
   // Lecture légère par requête HTTP (19 oct. 2026) : plus besoin d'attendre Chromium
   if (_vintedSalesChecking) return;
   _vintedSalesChecking = true;
   try {
-    const reRow = await nextReevalVintedRow();
-    if (reRow) {
-      await withTimeout(fetchVintedLd(reRow.url), 45000, 'repassage Vinted').catch(() => null); // lit la description
-      _reevalStats.checked++;
-      const reason = await saleRejectReason(reRow, {}).catch(() => null);
-      if (reason) await reevalReject(reRow, reason);
-      return;
-    }
-    const goneRow = await nextVintedGoneRow();
-    if (goneRow) { await recheckVintedGone(goneRow); return; }
     const now = Date.now();
     // Écriture faite toutes les 40 s avant ; toutes les 10 min suffisent (annonces de plusieurs mois)
     if (now - _vintedExpireAt > 10 * 60000) {
@@ -4507,72 +4176,6 @@ async function checkVintedSales() {
   finally { _vintedSalesChecking = false; }
 }
 setInterval(healthTask('vinted-sales', checkVintedSales), VINTED_CHECK_EVERY_MS);
-
-// ── Relecture UNIQUE (20 oct. 2026) du prix des ventes Vinted déjà enregistrées (retenues et
-// écartées) : jusqu'ici le prix gardé était celui de la dernière recherche où l'annonce était
-// apparue, pas le prix final (Mew 152/128 enregistrée à 170 € au lieu de 100 €). Une page
-// toutes les 45 s, jamais en même temps qu'une vérification Vinted ; le prix est corrigé dans
-// le suivi et dans les ventes de la cote. Fichier témoin quand c'est fini.
-// Reprenable (21 oct. 2026) : chaque annonce relue est notée dans vinted_price_rechecks, une
-// relance repart où elle s'était arrêtée. Les ventes enregistrées après le déploiement du
-// 21 oct. 00h41 ont déjà leur prix relu à la vérification : pas à relire.
-const VINTED_PRICE_FIX_FLAG = path.join(__dirname, '.vinted-prix-relus-20261020');
-const VINTED_PRICE_FIX_BEFORE = new Date('2026-10-21T00:41:00+02:00').getTime();
-db.run(`CREATE TABLE IF NOT EXISTS vinted_price_rechecks (
-  listing_id INTEGER PRIMARY KEY, checked_at INTEGER, old_price REAL, new_price REAL
-)`);
-let _vintedPriceFixQueue = null;
-async function fixNextVintedSalePrice() {
-  if (_vintedSalesChecking || fs.existsSync(VINTED_PRICE_FIX_FLAG)) return;
-  _vintedSalesChecking = true;
-  try {
-    if (_vintedPriceFixQueue === null) {
-      _vintedPriceFixQueue = (await dbAll(`SELECT id FROM tracked_listings WHERE source = 'vinted'
-                                           AND status IN ('sold', 'rejected') AND sold_at IS NOT NULL AND sold_at < ?
-                                           AND id NOT IN (SELECT listing_id FROM vinted_price_rechecks)
-                                           ORDER BY sold_at DESC`, [VINTED_PRICE_FIX_BEFORE])).map(r => r.id);
-      const done = (await dbGet('SELECT COUNT(*) n FROM vinted_price_rechecks')).n;
-      console.log(`🏷️ Relecture du prix des ventes Vinted : ${_vintedPriceFixQueue.length} à relire (${done} déjà relue(s))`);
-    }
-    const id = _vintedPriceFixQueue.shift();
-    if (id === undefined) {
-      fs.writeFileSync(VINTED_PRICE_FIX_FLAG, new Date().toISOString());
-      const st = await dbGet(`SELECT COUNT(*) checked, SUM(new_price IS NULL) noPrice,
-                              SUM(new_price IS NOT NULL AND ABS(new_price - old_price) >= 0.005) fixed FROM vinted_price_rechecks`);
-      console.log(`✅ Relecture des prix Vinted terminée : ${st.checked} relue(s), ${st.fixed || 0} prix corrigé(s), ${st.noPrice || 0} sans prix lisible`);
-      return;
-    }
-    const row = await dbGet('SELECT * FROM tracked_listings WHERE id = ?', [id]);
-    if (!row) return;
-    _vintedPagePrice.delete(row.url);
-    await withTimeout(fetchVintedLd(row.url), 45000, 'prix Vinted').catch(() => null);
-    const p = _vintedPagePrice.get(row.url);
-    await dbRun('INSERT OR REPLACE INTO vinted_price_rechecks (listing_id, checked_at, old_price, new_price) VALUES (?, ?, ?, ?)',
-                [row.id, Date.now(), row.price, p > 0 ? p : null]);
-    if (!(p > 0)) return;
-    if (Math.abs(p - row.price) < 0.005) return;
-    await dbRun('UPDATE tracked_listings SET price = ? WHERE id = ?', [p, row.id]);
-    const r = await dbRun("UPDATE sold_items SET price = ? WHERE link = ? AND source = 'vinted'", [p, row.url]);
-    console.log(`🏷️ Prix de vente Vinted corrigé "${row.card_name}" : ${Number(row.price).toFixed(2)} → ${p.toFixed(2)} €${r.changes ? '' : ' (vente écartée)'}`);
-  } catch (e) { console.error('relecture prix Vinted:', e.message); }
-  finally { _vintedSalesChecking = false; }
-}
-setTimeout(() => setInterval(fixNextVintedSalePrice, 45000), 5 * 60000);
-
-// Cartes analysées à la main : surveillées en arrière-plan 60 jours (200 max), sans
-// apparaître dans le Suivi — seulement si elles ne sont pas déjà suivies (Suivi ou
-// alerte Vinted). Liste vidée UNE fois le 20 oct. 2026 pour repartir propre (fichier repère).
-const HISTORY_CARDS_PURGE_FLAG = path.join(__dirname, '.history-cards-purge-20261020-v2');
-db.run(`CREATE TABLE IF NOT EXISTS history_cards (
-  card_key TEXT PRIMARY KEY, card_name TEXT NOT NULL, card_number TEXT DEFAULT '', last_analysed INTEGER
-)`, () => {
-  if (fs.existsSync(HISTORY_CARDS_PURGE_FLAG)) return;
-  db.run('DELETE FROM history_cards', err => {
-    if (err) return console.error('vidage history_cards:', err.message);
-    fs.writeFileSync(HISTORY_CARDS_PURGE_FLAG, new Date().toISOString());
-    console.log('🧹 Cartes ajoutées par des Analyses : liste vidée (une seule fois)');
-  });
-});
 
 // Cartes suivies = Suivi + alertes Vinted (sans doublon). Les cartes analysées ne sont plus
 // surveillées à part (séries automatiques).
@@ -5042,217 +4645,7 @@ setTimeout(() => dbRun(`UPDATE tracked_listings SET gone_suspect = NULL, sweep_m
   .then(r => { if (r.changes) console.log(`🧹 File des disparues : ${r.changes} annonce(s) revue(s) en ligne depuis, retirée(s) de la file`); })
   .catch(e => console.error('file des disparues:', e.message)), 2 * 60000);
 
-// ── Repérage UNIQUE (20 oct. 2026) des séries à cartes de galerie (TG, GG, SV, RC…) avec
-// la nouvelle règle des numéros, sans attendre leur palier : on remet leur date de parcours
-// à zéro (elles passent donc en tête de file, au rythme normal d'une page par minute).
-// L'état est en base : reprise automatique si le Pi redémarre. Bilan dans le journal.
-const GALLERY_RESCAN_FILE = path.join(__dirname, '.gallery-rescan-20261020.json');
-const GALLERY_SQL = `SELECT DISTINCT set_id FROM auto_series_cards WHERE card_number GLOB '[A-Za-z]*/*'`;
-const galleryListingCount = () => dbGet(`SELECT COUNT(*) AS n FROM tracked_listings WHERE source = 'ebay' AND card_number GLOB '[A-Za-z]*'`).then(r => r.n).catch(() => 0);
-async function startGalleryRescan() {
-  if (fs.existsSync(GALLERY_RESCAN_FILE)) return;
-  const sets = (await dbAll(GALLERY_SQL)).map(r => r.set_id);
-  if (!sets.length) return; // catalogue pas encore chargé : on réessaiera au prochain démarrage
-  const before = await galleryListingCount();
-  await withDbTransaction(async () => {
-    for (const id of sets) await dbRun(`INSERT INTO auto_series_sets (set_id, last_scan) VALUES (?, 0)
-                                        ON CONFLICT(set_id) DO UPDATE SET last_scan = 0`, [id]);
-  });
-  fs.writeFileSync(GALLERY_RESCAN_FILE, JSON.stringify({ startedAt: Date.now(), sets, before, done: false }));
-  console.log(`🖼️ Repérage des séries à cartes de galerie relancé : ${sets.length} séries, ${before} annonces de galerie rattachées avant`);
-}
-async function checkGalleryRescanDone() {
-  let st; try { st = JSON.parse(readTextCached(GALLERY_RESCAN_FILE)); } catch { return; }
-  if (st.done) return;
-  const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
-  if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
-  const after = await galleryListingCount();
-  st.done = true; st.after = after;
-  fs.writeFileSync(GALLERY_RESCAN_FILE, JSON.stringify(st));
-  console.log(`✅ Repérage des galeries terminé : ${after} annonces de galerie rattachées (avant : ${st.before}, soit +${after - st.before})`);
-}
-setTimeout(() => startGalleryRescan().catch(e => console.error('repérage galeries:', e.message)), 4 * 60000);
-
-// Formats particuliers (20 oct. 2026) : promos MEP sans total, numéros « 88a/106 », Zarbi et symboles
-const FORMATS_RESCAN_FILE = path.join(__dirname, '.formats-rescan-20261020.json');
-const FORMATS_SQL = `SELECT DISTINCT set_id FROM auto_series_cards WHERE card_number GLOB '*[0-9][a-z]/*' OR card_number NOT GLOB '*[0-9]*' OR (instr(card_number, '/') > 1 AND substr(card_number, 1, instr(card_number, '/') - 1) NOT GLOB '*[0-9]*') OR card_number GLOB '[^A-Za-z0-9]*' OR card_number NOT GLOB '*/*' OR instr(card_number, '%3F') > 0`;
-// Comptage léger (20 oct. 2026) : l'ancienne jointure nom + numéro sur 88 000 annonces bloquait
-// le Pi à 100 % de processeur ; on compte par numéro de carte des séries concernées (sous-requête indexée)
-const formatsListingCount = sets => dbGet(`SELECT COUNT(*) AS n FROM tracked_listings WHERE source = 'ebay' AND card_number IN
-                                           (SELECT card_number FROM auto_series_cards WHERE set_id IN (${sets.map(() => '?').join(',')}))`, sets).then(r => r.n).catch(() => 0);
 db.run(`CREATE INDEX IF NOT EXISTS idx_auto_series_set ON auto_series_cards (set_id)`, () => {});
-async function startFormatsRescan() {
-  if (fs.existsSync(FORMATS_RESCAN_FILE)) return;
-  // « %3F » (TCGdex) → « ? » dans le catalogue déjà enregistré
-  const bad = await dbAll(`SELECT card_key, card_name, card_number FROM auto_series_cards WHERE instr(card_number, '%3F') > 0`);
-  for (const b of bad) {
-    const num = b.card_number.replace(/%3F/gi, '?');
-    await dbRun('UPDATE OR IGNORE auto_series_cards SET card_number = ?, card_key = ? WHERE card_key = ?', [num, `${normalizeForMatch(b.card_name)}|${num.toLowerCase()}`, b.card_key]);
-  }
-  const sets = (await dbAll(FORMATS_SQL)).map(r => r.set_id);
-  if (!sets.length) return;
-  const before = await formatsListingCount(sets);
-  await withDbTransaction(async () => {
-    for (const id of sets) await dbRun(`INSERT INTO auto_series_sets (set_id, last_scan) VALUES (?, 0) ON CONFLICT(set_id) DO UPDATE SET last_scan = 0`, [id]);
-  });
-  fs.writeFileSync(FORMATS_RESCAN_FILE, JSON.stringify({ startedAt: Date.now(), sets, before, done: false }));
-  console.log(`🔣 Repérage des séries à numéros particuliers relancé : ${sets.length} séries (${sets.join(', ')}), ${before} annonces rattachées avant`);
-}
-async function checkFormatsRescanDone() {
-  let st; try { st = JSON.parse(readTextCached(FORMATS_RESCAN_FILE)); } catch { return; }
-  if (st.done) return;
-  const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
-  if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
-  const after = await formatsListingCount(st.sets);
-  st.done = true; st.after = after;
-  fs.writeFileSync(FORMATS_RESCAN_FILE, JSON.stringify(st));
-  console.log(`✅ Repérage des numéros particuliers terminé : ${after} annonces rattachées (avant : ${st.before}, soit +${after - st.before})`);
-}
-setTimeout(() => startFormatsRescan().catch(e => console.error('repérage formats:', e.message)), 5 * 60000);
-setInterval(() => checkFormatsRescanDone().catch(() => {}), 10 * 60000);
-
-// Repérage UNIQUE (21 oct. 2026) des promos SVP et MEP avec leurs nouveaux numéros (SVP044,
-// MEP001) : avant, « 044/225 » empêchait tout rattachement des SVP (2 annonces en tout).
-// Même principe que les galeries : date de parcours remise à zéro → en tête de file, au rythme
-// normal (une page par minute, une requête de fond à la fois, dans le quota API). Lancé après
-// la conversion des numéros (1 min 30), sinon les cartes auraient encore l'ancien numéro.
-const PROMO_RESCAN_FILE = path.join(__dirname, '.promo-rescan-20261021.json');
-const PROMO_RESCAN_SETS = ['svp', 'mep'];
-const promoListingCount = () => dbGet(`SELECT COUNT(*) AS n FROM tracked_listings WHERE source = 'ebay'
-  AND (card_number GLOB 'SVP[0-9]*' OR card_number GLOB 'MEP[0-9]*')`).then(r => r.n).catch(() => 0);
-async function startPromoRescan() {
-  if (fs.existsSync(PROMO_RESCAN_FILE)) return;
-  if (!fs.existsSync(PROMO_NUMBERS_FLAG)) return; // numéros pas encore convertis : prochain démarrage
-  const before = await promoListingCount();
-  await withDbTransaction(async () => {
-    for (const id of PROMO_RESCAN_SETS) await dbRun(`INSERT INTO auto_series_sets (set_id, last_scan) VALUES (?, 0)
-                                                     ON CONFLICT(set_id) DO UPDATE SET last_scan = 0`, [id]);
-  });
-  fs.writeFileSync(PROMO_RESCAN_FILE, JSON.stringify({ startedAt: Date.now(), sets: PROMO_RESCAN_SETS, before, done: false }));
-  console.log(`🎟️ Repérage des promos SVP et MEP relancé : ${before} annonces de promos SVP/MEP rattachées avant`);
-}
-async function checkPromoRescanDone() {
-  let st; try { st = JSON.parse(readTextCached(PROMO_RESCAN_FILE)); } catch { return; }
-  if (st.done) return;
-  const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
-  if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
-  const after = await promoListingCount();
-  st.done = true; st.after = after;
-  fs.writeFileSync(PROMO_RESCAN_FILE, JSON.stringify(st));
-  console.log(`✅ Repérage des promos terminé : ${after} annonces SVP/MEP rattachées (avant : ${st.before}, soit +${after - st.before})`);
-}
-setTimeout(() => startPromoRescan().catch(e => console.error('repérage promos:', e.message)), 4 * 60000);
-
-// Repérage UNIQUE (4 nov. 2026) après correction des requêtes : réimpressions (Collection Classique
-// 30 ans, Célébrations) et séries récentes à total sur 2 chiffres (« 012/084 »). Date de parcours
-// remise à zéro → en tête de file, au rythme normal (1 page/min, quota de fond).
-const COVERAGE_RESCAN_FILE = path.join(__dirname, '.coverage-rescan-20261104.json');
-async function startCoverageRescan() {
-  if (fs.existsSync(COVERAGE_RESCAN_FILE)) return;
-  const rows = await dbAll(`SELECT set_id, COUNT(*) AS n, MAX(release_date) AS rd, MAX(card_number) AS num FROM auto_series_cards GROUP BY set_id`);
-  if (!rows.length) return;
-  const sets = rows.filter(r => r.set_id === '30th-c' || r.set_id === 'cel25cc'
-    || (r.n >= 60 && r.rd >= '2020-01-01' && /\/\d{1,2}$/.test(r.num || ''))).map(r => r.set_id);
-  await withDbTransaction(async () => {
-    for (const id of sets) await dbRun(`INSERT INTO auto_series_sets (set_id, last_scan) VALUES (?, 0) ON CONFLICT(set_id) DO UPDATE SET last_scan = 0`, [id]);
-  });
-  fs.writeFileSync(COVERAGE_RESCAN_FILE, JSON.stringify({ startedAt: Date.now(), sets }));
-  console.log(`🔁 Repérage relancé après correction des requêtes : ${sets.length} séries (${sets.join(', ')})`);
-}
-setTimeout(() => startCoverageRescan().catch(e => console.error('repérage couverture:', e.message)), 6 * 60000);
-
-// Réimpressions ajoutées à reprints.json le 5 nov. 2026 (Zacian V 138/202, Darkrai & Cresselia, Noctali ☆…) :
-// une fois, les annonces déjà rangées sous la carte d'origine mais qui désignent la réimpression
-// (« Zacian V 138/202 30 ans ») passent sous la réimpression, puis les deux séries sont relancées.
-const REPRINT_FIX_FILE = path.join(__dirname, '.reprints-fix-20261105.json');
-async function startReprintFix() {
-  if (fs.existsSync(REPRINT_FIX_FILE)) return;
-  const nums = new Set();
-  for (const e of REPRINTS) for (const o of e.originals || []) {
-    const [n, t] = String(o).split('/');
-    for (const nn of [n, cleanNum(n), cleanNum(n).padStart(3, '0')]) for (const tt of [t, cleanNum(t), cleanNum(t).padStart(3, '0')]) nums.add(`${nn}/${tt}`);
-  }
-  const list = [...nums];
-  const rows = await dbAll(`SELECT id, title, card_number FROM tracked_listings WHERE card_number IN (${list.map(() => '?').join(',')})`, list);
-  let moved = 0;
-  await withDbTransaction(async () => {
-    for (const r of rows) {
-      const rp = reprintTargetOf(r.title, r.card_number);
-      if (rp && rp !== 'ambiguous' && rpNum(rp.number) !== rpNum(r.card_number)) {
-        await dbRun('UPDATE OR IGNORE tracked_listings SET card_name = ?, card_number = ? WHERE id = ?', [rp.name, rp.number, r.id]);
-        moved++;
-      }
-    }
-    for (const id of ['30th-c', 'cel25cc', '30th']) await dbRun(`INSERT INTO auto_series_sets (set_id, last_scan) VALUES (?, 0) ON CONFLICT(set_id) DO UPDATE SET last_scan = 0`, [id]);
-  });
-  invalidatePricesCache();
-  fs.writeFileSync(REPRINT_FIX_FILE, JSON.stringify({ at: Date.now(), checked: rows.length, moved }));
-  console.log(`🔁 Réimpressions : ${moved} annonce(s) déplacée(s) de la carte d'origine vers la réimpression (${rows.length} relues), Collections Classiques et 30 ans relancées`);
-}
-setTimeout(() => startReprintFix().catch(e => console.error('réimpressions:', e.message)), 7 * 60000);
-setInterval(() => checkPromoRescanDone().catch(() => {}), 10 * 60000);
-
-// Repérage UNIQUE (21 oct. 2026) des sous-séries mal requêtées jusqu'ici (0 à 15 annonces) :
-// galeries TG/GG, Coffres Étincelants SV, Célébrations Collection Classique (voir
-// seriesSearchQuery). Même principe que les promos : en tête de file, rythme normal, quota.
-const SUBSET_RESCAN_FILE = path.join(__dirname, '.subset-rescan-20261021.json');
-const SUBSET_RESCAN_SETS = ['swsh9tg', 'swsh10tg', 'swsh11tg', 'swsh12tg', 'swsh12.5gg', 'swsh4.5sv', 'sma', 'cel25cc'];
-const subsetListingCount = () => dbGet(`SELECT COUNT(*) AS n FROM tracked_listings WHERE source = 'ebay' AND card_number IN
-  (SELECT card_number FROM auto_series_cards WHERE set_id IN (${SUBSET_RESCAN_SETS.map(() => '?').join(',')}))`, SUBSET_RESCAN_SETS).then(r => r.n).catch(() => 0);
-async function startSubsetRescan() {
-  if (fs.existsSync(SUBSET_RESCAN_FILE)) return;
-  const before = await subsetListingCount();
-  await withDbTransaction(async () => {
-    for (const id of SUBSET_RESCAN_SETS) await dbRun(`INSERT INTO auto_series_sets (set_id, last_scan) VALUES (?, 0)
-                                                      ON CONFLICT(set_id) DO UPDATE SET last_scan = 0`, [id]);
-  });
-  fs.writeFileSync(SUBSET_RESCAN_FILE, JSON.stringify({ startedAt: Date.now(), sets: SUBSET_RESCAN_SETS, before, done: false }));
-  console.log(`🃏 Repérage des sous-séries relancé (galeries TG/GG, Coffres SV, Collection Classique) : ${SUBSET_RESCAN_SETS.length} séries, ${before} annonces avant`);
-}
-async function checkSubsetRescanDone() {
-  let st; try { st = JSON.parse(readTextCached(SUBSET_RESCAN_FILE)); } catch { return; }
-  if (st.done) return;
-  const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
-  if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
-  const after = await subsetListingCount();
-  st.done = true; st.after = after;
-  fs.writeFileSync(SUBSET_RESCAN_FILE, JSON.stringify(st));
-  console.log(`✅ Repérage des sous-séries terminé : ${after} annonces (avant : ${st.before}, soit +${after - st.before})`);
-}
-setTimeout(() => startSubsetRescan().catch(e => console.error('repérage sous-séries:', e.message)), 5 * 60000);
-setInterval(() => checkSubsetRescanDone().catch(() => {}), 10 * 60000);
-
-// Repérage UNIQUE (21 oct. 2026) des séries au nom trop générique ou mal écrit, avec la nouvelle
-// requête « pokemon + nom + total » (voir seriesSearchQuery) et le correctif « Set de Base » ≠ lot :
-// elles rattachaient 14 à 300 annonces sur 1 000. Même principe que les sous-séries.
-const QUERY_RESCAN_FILE = path.join(__dirname, '.query-rescan-20261021.json');
-const QUERY_RESCAN_SETS = ['base1', 'hgss4', 'xy1', 'sm1', 'swsh1', 'sv01', 'bw1', 'dp1', 'dp7', 'pl1', 'pl2', 'xy2', 'xy12', 'ex4', '30th-c'];
-const queryRescanCount = () => dbGet(`SELECT COUNT(*) AS n FROM tracked_listings WHERE source = 'ebay' AND card_number IN
-  (SELECT card_number FROM auto_series_cards WHERE set_id IN (${QUERY_RESCAN_SETS.map(() => '?').join(',')}))`, QUERY_RESCAN_SETS).then(r => r.n).catch(() => 0);
-async function startQueryRescan() {
-  if (fs.existsSync(QUERY_RESCAN_FILE)) return;
-  const before = await queryRescanCount();
-  await withDbTransaction(async () => {
-    for (const id of QUERY_RESCAN_SETS) await dbRun(`INSERT INTO auto_series_sets (set_id, last_scan) VALUES (?, 0)
-                                                     ON CONFLICT(set_id) DO UPDATE SET last_scan = 0`, [id]);
-  });
-  fs.writeFileSync(QUERY_RESCAN_FILE, JSON.stringify({ startedAt: Date.now(), sets: QUERY_RESCAN_SETS, before, done: false }));
-  console.log(`🔤 Repérage des séries au nom générique relancé (Set de Base, XY, Triomphant…) : ${QUERY_RESCAN_SETS.length} séries, ${before} annonces avant`);
-}
-async function checkQueryRescanDone() {
-  let st; try { st = JSON.parse(readTextCached(QUERY_RESCAN_FILE)); } catch { return; }
-  if (st.done) return;
-  const rows = await dbAll(`SELECT set_id, last_scan FROM auto_series_sets WHERE set_id IN (${st.sets.map(() => '?').join(',')})`, st.sets);
-  if (rows.length < st.sets.length || rows.some(r => !r.last_scan || r.last_scan < st.startedAt)) return;
-  const after = await queryRescanCount();
-  st.done = true; st.after = after;
-  fs.writeFileSync(QUERY_RESCAN_FILE, JSON.stringify(st));
-  console.log(`✅ Repérage des séries au nom générique terminé : ${after} annonces (avant : ${st.before}, soit +${after - st.before})`);
-}
-setTimeout(() => startQueryRescan().catch(e => console.error('repérage noms génériques:', e.message)), 5 * 60000);
-setInterval(() => checkQueryRescanDone().catch(() => {}), 10 * 60000);
-setInterval(() => checkGalleryRescanDone().catch(() => {}), 10 * 60000);
-
 // Priorité des annonces recalculée toutes les 30 min : seules les cartes encore suivies
 // (Suivi, alertes Vinted, cartes analysées) gardent la priorité 1 ; une carte retirée du
 // Suivi repasse au même rang que les séries (20 oct. 2026, demande du user).
@@ -7458,60 +6851,6 @@ function catalogCardNumber(setId, setName, lid, official) {
   }
   return official ? `${lid}/${official}` : lid;
 }
-// Conversion UNIQUE des promos déjà au catalogue (« 044/225 » → « SVP044 ») : le suivi des
-// séries (dernier relevé, compteurs) est gardé, seuls le numéro et la clé changent.
-// v2 : aussi les promos MEP, déjà sans total (« 001 » → « MEP001 »), oubliées par la 1re version.
-const PROMO_NUMBERS_FLAG = path.join(__dirname, '.promo-numbers-20261021-v2');
-setTimeout(async () => {
-  if (fs.existsSync(PROMO_NUMBERS_FLAG)) return;
-  try {
-    const rows = await dbAll(`SELECT card_key, set_id, set_name, card_name, card_number FROM auto_series_cards
-                              WHERE card_number GLOB '*/*' OR (set_id IN ('svp', 'mep') AND card_number GLOB '[0-9]*')`);
-    let n = 0;
-    await withDbTransaction(async () => {
-      for (const r of rows) {
-        if (!isPromoSet(r.set_id, r.set_name)) continue;
-        const num = catalogCardNumber(r.set_id, r.set_name, String(r.card_number).split('/')[0], null);
-        if (num === r.card_number) continue;
-        const key = `${normalizeForMatch(r.card_name)}|${num.toLowerCase()}`;
-        const u = await dbRun('UPDATE OR IGNORE auto_series_cards SET card_number = ?, card_key = ? WHERE card_key = ?', [num, key, r.card_key]);
-        if (!u.changes) await dbRun('DELETE FROM auto_series_cards WHERE card_key = ?', [r.card_key]); // doublon déjà au bon format
-        n++;
-      }
-    });
-    // Annonces suivies et ventes déjà rattachées à ces promos (« 098 », « 044/225 »,
-    // « SWSH291/307 ») : même numéro que le catalogue, sinon la cote ne les retrouve plus.
-    // Un seul passage en mémoire (pas une requête par carte : le Pi figeait sur ce genre de jointure).
-    const promos = await dbAll(`SELECT set_id, set_name, card_name, card_number FROM auto_series_cards
-                                WHERE set_id IN ('svp', 'mep') OR set_id GLOB '*[a-z]p' OR set_name LIKE '%promo%'`);
-    const newNum = new Map(); // « nom|numéro sans total ni préfixe ajouté » → numéro du catalogue
-    for (const p of promos) {
-      if (!isPromoSet(p.set_id, p.set_name)) continue;
-      const pre = PROMO_SET_PREFIX[String(p.set_id).toLowerCase()];
-      const lid = pre && p.card_number.startsWith(pre) ? p.card_number.slice(pre.length) : p.card_number;
-      const k = `${p.card_name}|${lid}`;
-      newNum.set(k, newNum.has(k) && newNum.get(k) !== p.card_number ? null : p.card_number); // ambigu : on ne touche pas
-    }
-    let moved = 0;
-    for (const table of ['tracked_listings', 'sold_items']) {
-      const rows = await dbAll(`SELECT id, card_name, card_number FROM ${table} WHERE card_number IS NOT NULL AND card_number != ''`);
-      const todo = [];
-      for (const r of rows) {
-        const [first, total] = String(r.card_number).split('/');
-        // « 001/165 » est une carte de série normale (pas la promo « 001 ») : un total n'est
-        // accepté qu'avec un numéro à lettres (SWSH291/307) ou le total des promos SVP (225)
-        if (total !== undefined && !/^[A-Za-z]/.test(first) && total !== '225') continue;
-        const num = newNum.get(`${r.card_name}|${first}`);
-        if (num && num !== r.card_number) todo.push([num, r.id]);
-      }
-      await withDbTransaction(async () => { for (const t of todo) await dbRun(`UPDATE ${table} SET card_number = ? WHERE id = ?`, t); });
-      moved += todo.length;
-    }
-    fs.writeFileSync(PROMO_NUMBERS_FLAG, new Date().toISOString());
-    console.log(`🔢 Numéros des promos corrigés : ${n} carte(s) au catalogue, ${moved} annonce(s)/vente(s) (044/225 → SVP044…)`);
-  } catch (e) { console.error('numéros promos:', e.message); }
-}, 90 * 1000);
-
 async function refreshSeriesCatalog(force = false) {
   if (_seriesCatalogBusy) return;
   _seriesCatalogBusy = true;
@@ -8003,52 +7342,6 @@ app.post('/api/config', requireAdmin, (req, res) => {
   }
   res.json({ success:true });
 });
-
-// ─── RAPPORT AUTO ─────────────────────────────────────────────────────────────
-let scheduleConfig = null, scheduleTimer = null;
-try {
-  scheduleConfig = JSON.parse(fs.readFileSync(path.join(__dirname, 'schedule.json'), 'utf8'));
-  startScheduler();
-} catch {}
-
-app.post('/api/schedule', requireAdmin, (req, res) => {
-  const { channelId, channelName, freq, hour, cards } = req.body;
-  if (!channelId || !cards?.length) return res.status(400).json({ error:'channelId et cards requis' });
-  scheduleConfig = { channelId, channelName, freq, hour: parseInt(hour), cards };
-  fs.writeFileSync(path.join(__dirname, 'schedule.json'), JSON.stringify(scheduleConfig, null, 2));
-  startScheduler();
-  res.json({ success:true });
-});
-
-app.get('/api/schedule', requireAdmin, (req, res) => res.json(scheduleConfig||{}));
-
-let _lastScheduledHour = -1; // En dehors de startScheduler : persiste entre les appels
-
-function startScheduler() {
-  if (scheduleTimer) clearInterval(scheduleTimer);
-  scheduleTimer = setInterval(async () => {
-    if (!scheduleConfig || !discordReady) return;
-    const now = new Date();
-    const nowHour = now.getHours();
-    const nowMin  = now.getMinutes();
-    // Fenêtre d'exécution : entre :00 et :02 pour absorber la dérive du setInterval
-    if (nowMin > 2) return;
-    if (nowHour !== scheduleConfig.hour) return;
-    if (scheduleConfig.freq === 'weekly' && now.getDay() !== 1) return;
-    // Éviter de re-déclencher si déjà exécuté cette heure-ci
-    if (_lastScheduledHour === nowHour) return;
-    _lastScheduledHour = nowHour;
-    console.log('📅 Rapport auto en cours…');
-    for (const cardName of scheduleConfig.cards) {
-      try {
-        const ebayData = await searchEbay({ cardName, country:'FR', maxResults:20, daysBack:30, cardLang:'FR' });
-        await sendDiscordBot(scheduleConfig.channelId, { cardName, ebayResults: ebayData.results||[], searchParams:{ country:'FR', daysBack:30 } });
-        await new Promise(r => setTimeout(r, 2000));
-      } catch(err) { console.error(`Rapport ${cardName}:`, err.message); }
-    }
-    console.log('✅ Rapport envoyé');
-  }, 60000);
-}
 
 // ── OBJECTIFS DE COLLECTION ───────────────────────────────────────────────────
 
