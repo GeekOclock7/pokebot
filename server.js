@@ -848,30 +848,9 @@ db.run(`CREATE TABLE IF NOT EXISTS goal_cards (
   db.run(`ALTER TABLE goal_cards ADD COLUMN variant TEXT DEFAULT 'Normal'`, () => {});
   db.run(`ALTER TABLE goal_cards ADD COLUMN card_release_date TEXT`, () => {});
 });
-// Onglet « Mes tableaux » (5 nov. 2026) : tableaux perso saisis à la main (nom de carte, prix, note),
-// plusieurs tableaux nommés. Rien n'est calculé ni recherché. Dans prices.db → suit les sauvegardes.
-db.run(`CREATE TABLE IF NOT EXISTS perso_sheets (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL,
-  name TEXT NOT NULL DEFAULT 'Mon tableau',
-  position REAL NOT NULL DEFAULT 0,
-  created_at INTEGER DEFAULT (strftime('%s','now') * 1000)
-)`);
-db.run(`CREATE TABLE IF NOT EXISTS perso_sheet (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL,
-  sheet_id INTEGER,
-  position REAL NOT NULL DEFAULT 0,
-  name TEXT NOT NULL DEFAULT '',
-  price REAL,
-  note TEXT NOT NULL DEFAULT '',
-  created_at INTEGER DEFAULT (strftime('%s','now') * 1000),
-  updated_at INTEGER DEFAULT (strftime('%s','now') * 1000)
-)`, () => {
-  db.run(`ALTER TABLE perso_sheet ADD COLUMN sheet_id INTEGER`, () => {
-    db.run(`CREATE INDEX IF NOT EXISTS idx_perso_sheet_sheet ON perso_sheet(sheet_id, position)`, () => {});
-  });
-});
+// Ancien onglet « Mes tableaux » (5 nov. 2026), remplacé par Mon stock le 5 déc. : tables vides
+// sur le Pi au 10 déc., supprimées (décision du 11 déc.).
+db.run('DROP TABLE IF EXISTS perso_sheet', () => db.run('DROP TABLE IF EXISTS perso_sheets', () => {}));
 db.run(`CREATE TABLE IF NOT EXISTS goal_snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   goal_id INTEGER NOT NULL,
@@ -8081,123 +8060,6 @@ function goalSnapshot(goalId) {
       [goalId, percent, row.total, row.obtained || 0]);
   });
 }
-
-/* ── MES TABLEAUX (saisie libre nom / prix / note, plusieurs tableaux nommés, 5 nov. 2026) ── */
-// Prix : nombre ou vide. Accepte « 12,50 », « 12.50 €», « 1 200 ».
-function sheetPrice(v) {
-  if (v === null || v === undefined) return null;
-  if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
-  const t = String(v).replace(/[\s  €]/g, '').replace(',', '.');
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
-}
-const sheetName = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-async function ownSheet(req, id) {
-  return dbGet('SELECT id FROM perso_sheets WHERE id = ? AND user_id = ?', [parseInt(id), req.session.userId]);
-}
-// Liste des tableaux (+ nombre de lignes et total). Le premier est créé tout seul ;
-// d'éventuelles lignes sans tableau y sont rattachées.
-app.get('/api/sheets', requireAdmin, async (req, res) => {
-  try {
-    const uid = req.session.userId;
-    let first = await dbGet('SELECT id FROM perso_sheets WHERE user_id = ? ORDER BY position, id LIMIT 1', [uid]);
-    if (!first) {
-      const r = await dbRun('INSERT INTO perso_sheets (user_id, name, position) VALUES (?, ?, 1)', [uid, 'Mon tableau']);
-      first = { id: r.lastID };
-    }
-    await dbRun('UPDATE perso_sheet SET sheet_id = ? WHERE user_id = ? AND sheet_id IS NULL', [first.id, uid]);
-    const sheets = await dbAll(`SELECT s.id, s.name, COUNT(r.id) AS count, SUM(r.price) AS total
-      FROM perso_sheets s LEFT JOIN perso_sheet r ON r.sheet_id = s.id
-      WHERE s.user_id = ? GROUP BY s.id ORDER BY s.position, s.id`, [uid]);
-    res.json({ success: true, sheets });
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
-});
-app.post('/api/sheets', requireAdmin, async (req, res) => {
-  try {
-    const uid = req.session.userId;
-    const c = await dbGet('SELECT COUNT(*) AS n, MAX(position) AS p FROM perso_sheets WHERE user_id = ?', [uid]);
-    if (c.n >= 100) return res.json({ success: false, error: '100 tableaux maximum' });
-    const name = sheetName(req.body?.name) || `Tableau ${c.n + 1}`;
-    const r = await dbRun('INSERT INTO perso_sheets (user_id, name, position) VALUES (?, ?, ?)', [uid, name, (c.p || 0) + 1]);
-    res.json({ success: true, id: r.lastID, name });
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
-});
-app.put('/api/sheets/:id', requireAdmin, async (req, res) => {
-  try {
-    const name = sheetName(req.body?.name);
-    if (!name) return res.json({ success: false, error: 'Nom requis' });
-    const r = await dbRun('UPDATE perso_sheets SET name = ? WHERE id = ? AND user_id = ?', [name, parseInt(req.params.id), req.session.userId]);
-    res.json({ success: !!r.changes, name });
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
-});
-app.delete('/api/sheets/:id', requireAdmin, async (req, res) => {
-  try {
-    const s = await ownSheet(req, req.params.id);
-    if (!s) return res.json({ success: false, error: 'Tableau introuvable' });
-    await dbRun('DELETE FROM perso_sheet WHERE sheet_id = ? AND user_id = ?', [s.id, req.session.userId]);
-    await dbRun('DELETE FROM perso_sheets WHERE id = ?', [s.id]);
-    res.json({ success: true });
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
-});
-// Nouvel ordre complet des lignes (ids dans l'ordre voulu) : positions 1, 2, 3…
-app.post('/api/sheets/:id/order', requireAdmin, async (req, res) => {
-  try {
-    const s = await ownSheet(req, req.params.id);
-    if (!s) return res.json({ success: false, error: 'Tableau introuvable' });
-    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger).slice(0, 5000);
-    await withDbTransaction(async () => {
-      for (let i = 0; i < ids.length; i++) await dbRun('UPDATE perso_sheet SET position = ? WHERE id = ? AND sheet_id = ?', [i + 1, ids[i], s.id]);
-    });
-    res.json({ success: true });
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
-});
-// Lignes d'un tableau
-app.get('/api/sheet', requireAdmin, async (req, res) => {
-  try {
-    const s = await ownSheet(req, req.query.sheet);
-    if (!s) return res.json({ success: false, error: 'Tableau introuvable' });
-    const rows = await dbAll('SELECT id, position, name, price, note, updated_at FROM perso_sheet WHERE sheet_id = ? ORDER BY position, id', [s.id]);
-    res.json({ success: true, rows });
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
-});
-app.post('/api/sheet', requireAdmin, async (req, res) => {
-  try {
-    const b = req.body || {};
-    const s = await ownSheet(req, b.sheet_id);
-    if (!s) return res.json({ success: false, error: 'Tableau introuvable' });
-    const count = await dbGet('SELECT COUNT(*) AS n, MAX(position) AS p FROM perso_sheet WHERE sheet_id = ?', [s.id]);
-    if (count.n >= 5000) return res.json({ success: false, error: 'Tableau plein (5 000 lignes)' });
-    const pos = b.position !== null && b.position !== undefined && b.position !== '' && Number.isFinite(Number(b.position)) ? Number(b.position) : (count.p || 0) + 1;
-    const r = await dbRun('INSERT INTO perso_sheet (user_id, sheet_id, position, name, price, note) VALUES (?, ?, ?, ?, ?, ?)',
-      [req.session.userId, s.id, pos, String(b.name || '').slice(0, 200), sheetPrice(b.price), String(b.note || '').slice(0, 500)]);
-    res.json({ success: true, id: r.lastID, position: pos });
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
-});
-app.put('/api/sheet/:id', requireAdmin, async (req, res) => {
-  try {
-    const id = parseInt(req.params.id);
-    if (isNaN(id)) return res.json({ success: false, error: 'Ligne invalide' });
-    const b = req.body || {};
-    const sets = [], vals = [];
-    if ('name' in b) { sets.push('name = ?'); vals.push(String(b.name || '').slice(0, 200)); }
-    if ('price' in b) { sets.push('price = ?'); vals.push(sheetPrice(b.price)); }
-    if ('note' in b) { sets.push('note = ?'); vals.push(String(b.note || '').slice(0, 500)); }
-    if ('position' in b && Number.isFinite(Number(b.position)) && b.position !== null && b.position !== '') { sets.push('position = ?'); vals.push(Number(b.position)); }
-    if (!sets.length) return res.json({ success: true });
-    sets.push("updated_at = strftime('%s','now') * 1000");
-    const r = await dbRun(`UPDATE perso_sheet SET ${sets.join(', ')} WHERE id = ? AND user_id = ?`, [...vals, id, req.session.userId]);
-    if (!r.changes) return res.json({ success: false, error: 'Ligne introuvable' });
-    const row = await dbGet('SELECT id, name, price, note, updated_at FROM perso_sheet WHERE id = ?', [id]);
-    res.json({ success: true, row });
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
-});
-app.delete('/api/sheet/:id', requireAdmin, async (req, res) => {
-  try {
-    const r = await dbRun('DELETE FROM perso_sheet WHERE id = ? AND user_id = ?', [parseInt(req.params.id), req.session.userId]);
-    res.json({ success: !!r.changes });
-  } catch (e) { res.json({ success: false, error: publicError(e) }); }
-});
 
 app.get('/api/goals', requireAdmin, async (req, res) => {
   try {
