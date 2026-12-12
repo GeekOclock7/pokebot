@@ -240,9 +240,13 @@ app.use((req, res, next) => {
 // toutes les 20 ms) tourne par fenêtres de 60 s ; si la fenêtre a contenu un blocage de plus de
 // 1,5 s, les fonctions qui ont occupé le processeur sont écrites au journal (« 🔬 »).
 // « (garbage collector) » = nettoyage mémoire ; peu de calcul pendant un long blocage = attente
-// du système (mémoire d'échange, carte SD). Rien n'est envoyé ailleurs. PROFIL_BLOCAGES=0 : coupé.
+// du système (mémoire d'échange, carte SD). Rien n'est envoyé ailleurs.
+// 12 déc. 2026 : coupé par défaut. Arrêter et relancer le relevé chaque minute figeait lui-même le
+// serveur ~0,5 s par minute (« ⏱ Blocage 5xx ms » toutes les minutes, « post node:inspector » dans
+// les relevés). Le diagnostic qu'il a permis est fait : les longs blocages sont des attentes de la
+// carte SD (« (program) », presque pas de calcul). PROFIL_BLOCAGES=1 dans .env pour le rallumer.
 var _blockWorst = 0;
-if (process.env.PROFIL_BLOCAGES !== '0') {
+if (process.env.PROFIL_BLOCAGES === '1') {
   try {
     const inspector = require('inspector');
     const ses = new inspector.Session();
@@ -3873,7 +3877,7 @@ const LISTING_MAX_AGE_MS = 60 * 86400000;     // suivi abandonné après 60 jour
 //   une seule requête de fond à la fois, et arrêt net à EBAY_API_DAILY_CAP
 //   (les Analyses manuelles gardent les 150 derniers appels)
 const VINTED_RECHECK_MS = 12 * 3600000;       // chaque annonce Vinted vérifiée 2 fois/jour (19 oct. 2026 : plus de ventes)
-const VINTED_CHECK_EVERY_MS = 40 * 1000;      // 1 vérification Vinted toutes les 40 s (requête légère, ≈ 2 100/jour)
+const VINTED_CHECK_EVERY_MS = 30 * 1000;      // 1 vérification Vinted toutes les 30 s (requête légère, ≈ 2 900/jour ; 40 s avant le 12 déc. 2026)
 const EBAY_CARD_RESCAN_MS = 2 * 3600000;      // chaque carte relevée au plus toutes les 2 h
 const EBAY_SCAN_EVERY_MS = 150 * 1000;        // 1 recherche eBay (1 carte) toutes les 2 min 30
 const EBAY_FIXED_RECHECK_MS = 12 * 3600000;   // achat immédiat d'une carte suivie (Suivi, alerte) : relu 2 fois/jour
@@ -4784,10 +4788,11 @@ setTimeout(() => setInterval(healthTask('vinted-cards', scanNextVintedCard), VIN
 // porte le numéro de la carte sont rattachées (mêmes règles que eBay) et suivies jusqu'à la vente par
 // la revérification Vinted existante. Séries de moins d'un an : chaque jour ; plus anciennes : chaque
 // semaine (~50 recherches/jour). Plafond d'annonces Vinted suivies : la revérification (1 toutes les
-// 40 s) doit pouvoir relire chacune en ~2 jours.
+// 30 s, soit ~2 880/jour) doit pouvoir relire chacune en ~2 jours. 12 déc. 2026 : 4 000 → 5 500 avec
+// le passage de 40 à 30 s (demande du user : le plafond de 4 000 était atteint, tournée à l'arrêt).
 const VINTED_SERIES_RECENT_MS = 86400000;
 const VINTED_SERIES_OLD_MS = 7 * 86400000;
-const VINTED_MAX_ACTIVE = 4000;
+const VINTED_MAX_ACTIVE = 5500;
 db.run(`ALTER TABLE auto_series_sets ADD COLUMN last_vinted_scan INTEGER`, () => {});
 async function scanNextVintedSeries() {
   if (!loadSeriesAuto().enabled) return false;
@@ -4833,7 +4838,7 @@ async function scanNextVintedSeries() {
 // Ordre : la carte la plus en retard. Rythme visé : séries de moins d'un an chaque semaine, plus
 // anciennes chaque mois ; une carte qui a déjà une cote fiable (≥ 5 ventes) deux fois moins souvent.
 // ~20 000 cartes à ~240/jour : un tour complet du catalogue prend ~3 mois, les séries récentes passent
-// en premier. Rien en rafale, pas de Chromium (page HTTP), arrêt si 4 000 annonces Vinted déjà suivies.
+// en premier. Rien en rafale, pas de Chromium (page HTTP), arrêt si 5 500 annonces Vinted déjà suivies.
 const VINTED_CATALOG_RECENT_DAYS = 7, VINTED_CATALOG_OLD_DAYS = 30, VINTED_CATALOG_RELIABLE_FACTOR = 2;
 // Carte jamais cherchée : comptée « 2 fois en retard » (et non infiniment), pour que les séries récentes
 // déjà vues repassent toutes les ~2 semaines pendant le premier tour du catalogue au lieu d'attendre 3 mois.
