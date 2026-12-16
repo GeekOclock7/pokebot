@@ -117,6 +117,57 @@ details.quiz>:last-child{margin-bottom:.9em}
 .pn small{display:block;color:var(--mute);font-size:12px}
 .pn .suiv{text-align:right;grid-column:2}
 
+/* Quiz et exercices */
+.consigne{color:var(--mute);font-size:.94rem}
+.question{margin:0 0 1.1em;padding:14px 16px;border:1px solid var(--line);border-radius:6px}
+.question .enonce{margin:0 0 .7em;font-weight:600;line-height:1.5}
+.question .qn{color:var(--mute);font-variant-numeric:tabular-nums;margin-right:2px}
+.question .vf{font-weight:400;color:var(--mute);font-size:.88em}
+.choix{display:flex;flex-direction:column;gap:6px}
+.choix-vf{flex-direction:row}
+.opt{font:inherit;font-size:.94rem;line-height:1.45;text-align:left;color:var(--txt);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:7px 12px;cursor:pointer}
+.choix-vf .opt{min-width:6em;text-align:center}
+.opt:hover:not(:disabled){border-color:var(--acc);background:var(--bg2)}
+.opt:disabled{cursor:default;color:var(--mute)}
+.opt.bon{border-color:var(--ok);color:var(--txt);box-shadow:inset 3px 0 0 var(--ok)}
+.opt.mauvais{border-color:var(--danger);color:var(--txt);box-shadow:inset 3px 0 0 var(--danger)}
+.opt.bon::after{content:" ✓";color:var(--ok)}.opt.mauvais::after{content:" ✗";color:var(--danger)}
+.correction{margin-top:.8em;padding:2px 0 2px 14px;border-left:3px solid var(--line);font-size:.94rem}
+.juste .correction{border-color:var(--ok)}.faux .correction{border-color:var(--warn)}
+.correction b{display:block;margin-bottom:2px}
+.juste .correction b{color:var(--ok)}.faux .correction b{color:var(--warn)}
+.bilan{margin:1em 0 0;padding:12px 0;border-top:1px solid var(--line2);display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.bilan .btn{margin-left:auto}
+.mute{color:var(--mute)}
+.exo{margin:0 0 1.4em;padding:14px 16px;border:1px solid var(--line);border-radius:6px}
+.exo.fait{border-color:var(--ok)}
+.exo-tete{display:flex;gap:10px;align-items:baseline;font-size:12px;color:var(--mute);font-weight:650;letter-spacing:.02em}
+.exo-type{font-weight:400}
+.exo h3{margin:.2em 0 .5em}
+.exo details{margin:.8em 0 0;border-top:1px solid var(--line2);padding-top:.5em}
+.exo summary{cursor:pointer;font-size:.94rem;font-weight:600;color:var(--acc)}
+.exo details[open]>summary{margin-bottom:.5em}
+.exo details>:last-child{margin-bottom:.3em}
+.exo-fait{display:flex;align-items:center;gap:8px;margin-top:.9em;font-size:.9rem;color:var(--mute);cursor:pointer}
+.exo-fait input{margin:0;accent-color:var(--ok)}
+.toc .score{margin-left:auto;padding-left:6px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.toc .score.ok{color:var(--ok)}
+.toc .prog-lien{margin-bottom:4px}
+
+/* Page progression */
+.resume-prog{display:flex;flex-wrap:wrap;gap:12px;margin:1.2em 0}
+.resume-prog>div{flex:1 1 140px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;font-size:1.05rem}
+.resume-prog b{font-size:1.5rem;font-variant-numeric:tabular-nums}
+.resume-prog small{display:block;color:var(--mute);font-size:.82rem}
+.barre{height:6px;background:var(--line2);border-radius:3px;overflow:hidden;margin:0 0 1.6em}
+.barre span{display:block;height:100%;background:var(--ok)}
+.tab-prog{display:table}
+.tab-prog td a{color:var(--txt)}.tab-prog .n{color:var(--mute);display:inline-block;width:1.5em;font-variant-numeric:tabular-nums}
+.tab-prog .num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.tab-prog tr.partie td{background:var(--bg2);font-size:12px;font-weight:650;color:var(--mute);text-transform:uppercase;letter-spacing:.02em}
+.tab-prog small{display:block;color:var(--mute);font-size:12px}
+.etat{font-size:.9rem}.etat.ok{color:var(--ok);font-weight:600}.etat.revoir{color:var(--warn);font-weight:600}.etat.vide{color:var(--mute)}
+
 #voile{display:none}
 
 @media(max-width:1100px){.layout{grid-template-columns:260px minmax(0,1fr)}#surpage{display:none}main{padding:28px 32px 80px}}
@@ -129,4 +180,4 @@ details.quiz>:last-child{margin-bottom:.9em}
   main{padding:22px 16px 72px}h1{font-size:1.65rem}
   .pn{grid-template-columns:1fr}.pn .suiv{grid-column:1}
 }
-@media print{.topbar,#sommaire,#surpage,.pn{display:none}.layout{display:block}main{padding:0}}
+@media print{.topbar,#sommaire,#surpage,.pn,.exo-fait,.bilan .btn{display:none}details.solution,details.indice{display:none}.layout{display:block}main{padding:0}}
