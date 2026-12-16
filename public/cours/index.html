@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Cours PokéBot</title>
+<link rel="stylesheet" href="assets/cours.css">
+</head>
+<body>
+<header class="topbar">
+  <button id="btn-menu" class="icon-btn" aria-label="Ouvrir le sommaire">☰</button>
+  <a class="brand" href="#/">Cours PokéBot</a>
+  <input id="recherche" type="search" placeholder="Rechercher dans le cours…" autocomplete="off" aria-label="Recherche">
+  <button id="btn-theme" class="icon-btn" aria-label="Changer de thème">◐</button>
+</header>
+<div class="layout">
+  <nav id="sommaire" aria-label="Sommaire"></nav>
+  <main id="contenu" tabindex="-1"></main>
+</div>
+<!-- Tout est en chemins relatifs et sans dépendance externe : le dossier peut être ouvert par double-clic
+     (file://) ou servi tel quel sous une adresse du type /cours/ du site en ligne. -->
+<script src="assets/plan.js"></script>
+<script src="assets/cours.js"></script>
+</body>
+</html>

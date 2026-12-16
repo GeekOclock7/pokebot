@@ -854,6 +854,7 @@ header{gap:16px}
 .sec-btn:hover{background:var(--hvr);color:var(--t1)}
 .sec-btn.active{background:var(--raise);color:var(--plasma)}
 body[data-role="user"] .sec-admin,body[data-role="guest"] .sec-admin{display:none!important}
+a.sec-btn{text-decoration:none}
 
 /* Recherche : visible seulement dans la section Prix */
 .search-panel{margin:24px 0 4px;background:var(--surface);border:1px solid var(--bd);border-radius:var(--r-card);padding:16px;box-shadow:var(--shadow)}
