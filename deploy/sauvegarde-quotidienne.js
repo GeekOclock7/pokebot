@@ -22,6 +22,8 @@ const zlib = require('zlib');
 const { pipeline } = require('stream/promises');
 
 const APP_DIR = process.env.POKEBOT_DIR || path.join(__dirname, '..');
+// .env lu avant les réglages : sur le PC Windows, POKEBOT_USB_DIR (dossier de sauvegarde) y est défini
+try { require(path.join(APP_DIR, 'node_modules', 'dotenv')).config({ path: path.join(APP_DIR, '.env'), quiet: true }); } catch {}
 const USB_DIR = process.env.POKEBOT_USB_DIR || '/mnt/pokebot-sauvegardes';
 const DEST_ROOT = path.join(USB_DIR, 'pokebot');
 const DB_FILE = path.join(APP_DIR, 'prices.db');
@@ -31,7 +33,6 @@ const EXTRA_FILES = ['tracking.json', 'tasks.json', 'config.json'];
 const ALERT_AFTER_H = 48;
 const KEEP = { days: 14, weeks: 12, months: 12 };
 
-try { require(path.join(APP_DIR, 'node_modules', 'dotenv')).config({ path: path.join(APP_DIR, '.env'), quiet: true }); } catch {}
 
 const now = new Date();
 const localDate = d => d.toLocaleDateString('sv-SE'); // AAAA-MM-JJ, heure locale du Pi
@@ -52,6 +53,12 @@ function writeState(s) {
 // de courant (sous-tension), elle n'est presque jamais en cours d'écriture.
 function usbMounted() {
   if (process.env.POKEBOT_USB_FORCE === '1') return true;
+  // PC Windows (déc. 2026) : POKEBOT_USB_DIR = dossier sur une clé ou un disque (ex. E:\PokeBot).
+  // « Présent » si le lecteur est branché (sinon on n'écrit rien, et l'alerte des 48 h prévient).
+  if (process.platform === 'win32') {
+    const root = path.parse(path.resolve(USB_DIR)).root;
+    try { return fs.statfsSync(root).blocks > 0; } catch { return false; }
+  }
   const target = USB_DIR.replace(/\/+$/, '');
   try { fs.readdirSync(target); } catch {} // déclenche le montage automatique
   try {
@@ -142,7 +149,7 @@ async function copyToUsb() {
       try { fs.copyFileSync(path.join(APP_DIR, f), path.join(dir, f)); } catch {}
     }
     // Tout écrire physiquement sur la clé tout de suite (pas de données en attente si coupure)
-    try { require('child_process').execFileSync('sync', [], { timeout: 120000 }); } catch {}
+    if (process.platform !== 'win32') try { require('child_process').execFileSync('sync', [], { timeout: 120000 }); } catch {}
   } finally {
     for (const f of [tmpDb, tmpGz]) fs.rmSync(f, { force: true });
   }
