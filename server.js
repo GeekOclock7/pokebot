@@ -380,8 +380,10 @@ function versionedIndexHtml(file) {
     return v ? `${attr}="${url}?v=${v}"` : m;
   });
 }
+// Cours (16 déc. 2026) : public/cours/ est servi plus bas, après la session, réservé à l'admin.
+const isCoursPath = p => p === '/cours' || p.startsWith('/cours/');
 app.use((req, res, next) => {
-  if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/')) return next();
+  if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/') || isCoursPath(req.path)) return next();
   let rel;
   try { rel = decodeURIComponent(req.path); } catch { return next(); }
   if (rel.endsWith('/')) rel += 'index.html';
@@ -420,7 +422,8 @@ app.use((req, res, next) => {
     res.send(gz); // express répond 304 tout seul si If-None-Match / If-Modified-Since concorde
   });
 });
-app.use(express.static(PUBLIC_DIR, { cacheControl: false }));
+const _publicStatic = express.static(PUBLIC_DIR, { cacheControl: false });
+app.use((req, res, next) => isCoursPath(req.path) ? next() : _publicStatic(req, res, next));
 
 // Réponses JSON de l'API de plus de 2 Ko compressées en gzip (listes d'annonces, cotes…)
 app.use('/api', (req, res, next) => {
@@ -505,6 +508,16 @@ app.use(session({
   saveUninitialized: false,
   cookie: { maxAge: 30 * 24 * 60 * 60 * 1000, httpOnly: true, sameSite: 'lax', secure: 'auto' },
 }));
+// ─── COURS (16 déc. 2026) ──────────────────────────────────────────────────────
+// Site de cours statique (public/cours/, onglet « Cours » du menu du compte). Il décrit le
+// fonctionnement interne du site : réservé au compte admin connecté, jamais mis en cache public.
+// Sans session admin : retour à l'accueil du site (connexion).
+app.use('/cours', (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  if (!req.session?.userId || req.session.role !== 'admin') return res.redirect(302, '/');
+  res.setHeader('Cache-Control', 'private, no-cache');
+  next();
+}, express.static(path.join(PUBLIC_DIR, 'cours'), { cacheControl: false }));
 app.use('/api', (req, res, next) => {
   const logged = !!req.session?.userId;
   const wait = hitLimit(`api:${logged ? 'u' + req.session.userId : req.ip || 'inconnu'}`, logged ? 240 : 40);

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Documentation PokéBot</title>
+<link rel="stylesheet" href="assets/cours.css">
+</head>
+<body>
+<header class="topbar">
+  <button id="btn-menu" class="btn" aria-label="Sommaire" aria-expanded="false">Menu</button>
+  <a class="brand" href="#/">PokéBot <span>Cours</span></a>
+  <div class="search">
+    <input id="recherche" type="search" placeholder="Rechercher" autocomplete="off" aria-label="Rechercher dans le cours" aria-controls="resultats">
+    <kbd>/</kbd>
+    <div id="resultats" role="listbox" hidden></div>
+  </div>
+  <button id="btn-theme" class="btn" aria-label="Changer de thème">Thème</button>
+</header>
+<div class="layout">
+  <nav id="sommaire" aria-label="Chapitres"></nav>
+  <main id="contenu" tabindex="-1"></main>
+  <aside id="surpage" aria-label="Sur cette page"></aside>
+</div>
+<div id="voile"></div>
+<!-- Chemins relatifs, aucune dépendance externe : double-clic (file://) ou dossier servi sous /cours/. -->
+<script src="assets/plan.js"></script>
+<script src="assets/cours.js"></script>
+</body>
+</html>
