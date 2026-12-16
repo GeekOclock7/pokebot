@@ -6,6 +6,7 @@ COURS.chapitre({
   duree: "35 min",
   html: `
 <p class="chapo">Le code est sur GitHub, il se récupère en deux minutes. Les données, elles, n'existent qu'à un seul endroit : deux mois d'historique de ventes. Ce chapitre explique comment PokéBot les met à l'abri, et comment les récupérer le jour où il le faut.</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) chaque nuit à 5h30, une copie de la base est faite sur un autre support (clé USB, puis dossier du PC) ; (2) on garde les copies récentes de près et les anciennes de plus loin ; (3) on ne copie jamais la base « à la main » pendant que le site tourne, car on obtiendrait une copie abîmée.</div>
 
 <h2>Ce qu'il faut sauver (et ce qui n'en a pas besoin)</h2>
 <table>
@@ -41,14 +42,14 @@ db.run('VACUUM INTO ?', [out], err => {
 <div class="flow col">
   <div class="box">1. La destination est-elle présente ?<small>Pi : la clé USB est-elle vraiment montée ? PC : le lecteur est-il branché ?</small></div><span class="arrow">↓</span>
   <div class="box">2. VACUUM INTO directement dans le dossier du jour<small>AAAA-MM-JJ/ — rien n'est écrit sur la carte SD</small></div><span class="arrow">↓</span>
-  <div class="box">3. Compression gzip<small>prices.db.gz, environ 4 fois plus petit (~13 à 15 Mo)</small></div><span class="arrow">↓</span>
+  <div class="box">3. Compression gzip (comme un .zip)<small>prices.db.gz, ~13 à 15 Mo au lieu de ~200 Mo</small></div><span class="arrow">↓</span>
   <div class="box">4. Copie de tracking.json, tasks.json, config.json</div><span class="arrow">↓</span>
   <div class="box">5. Rotation des anciennes copies</div><span class="arrow">↓</span>
   <div class="box">6. Contrôle de fraîcheur et état écrit dans sauvegarde-etat.json<small>alerte Discord si rien depuis 48 h</small></div>
 </div>
 
 <h3>Une clé « vraiment montée »</h3>
-<p>Sous Linux, une clé USB n'apparaît dans un dossier (<code>/mnt/pokebot-sauvegardes</code>) que si elle est <strong>montée</strong>. Si elle ne l'est pas, le dossier existe quand même… mais il est sur la carte SD. Le script vérifie donc dans la liste des montages du système avant d'écrire :</p>
+<p>Sous Linux, une clé USB n'apparaît dans un dossier (<code>/mnt/pokebot-sauvegardes</code>) que si elle est <strong>montée</strong> (« branchée » logiciellement au système : c'est l'équivalent de la lettre de lecteur <code>E:</code> qui apparaît sous Windows). Si elle ne l'est pas, le dossier existe quand même… mais il est sur la carte SD. Le script vérifie donc dans la liste des montages du système avant d'écrire :</p>
 <pre data-source="deploy/sauvegarde-quotidienne.js (fonction usbMounted, raccourci)"><code>// La clé est « présente » seulement si /mnt/pokebot-sauvegardes est un vrai point de
 // montage (sinon on écrirait sur la carte SD sans le savoir).
 const target = USB_DIR.replace(/\\/+$/, '');
@@ -58,7 +59,7 @@ return fs.readFileSync('/proc/self/mounts', 'utf8').split('\\n')
 <p>La clé est montée <em>à la demande</em> et démontée après 2 minutes sans usage : en cas de coupure de courant, elle n'est presque jamais en train d'écrire. Sur Windows, la même fonction vérifie seulement que le lecteur du dossier existe.</p>
 
 <h3>La rotation : garder beaucoup sans tout garder</h3>
-<p>Garder une copie par jour pour toujours remplirait la clé. Le script applique une <strong>rotation</strong> :</p>
+<p>Garder une copie par jour pour toujours remplirait la clé. Le script applique une <strong>rotation</strong> (on jette les plus vieilles copies selon une règle, pour faire de la place aux nouvelles) :</p>
 <pre data-source="deploy/sauvegarde-quotidienne.js"><code>const KEEP = { days: 14, weeks: 12, months: 12 };</code></pre>
 <ul>
   <li>toutes les copies des <strong>14 derniers jours</strong> ;</li>

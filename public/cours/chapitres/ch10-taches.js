@@ -6,6 +6,7 @@ COURS.chapitre({
   duree: "50 min",
   html: `
 <p class="chapo">C'est le chapitre le plus important du cours pour comprendre PokéBot : ici se fabrique l'historique de ventes dont dépend toute la cote. Tu sauras ce que font les tâches de fond, comment elles s'enchaînent, et comment une annonce devient une « vente détectée ».</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens la logique en trois temps : (1) <strong>repérer</strong> : des tâches automatiques cherchent des annonces sur eBay et Vinted et les notent dans la base ; (2) <strong>relire</strong> : plus tard, elles revérifient ces annonces pour voir si elles ont disparu ou ont été achetées ; (3) <strong>contrôler</strong> : avant d'enregistrer une vente, PokéBot vérifie que c'est bien la bonne carte (langue, numéro, photo). Les ventes retenues servent ensuite au calcul de la cote.</div>
 
 <h2>Une tâche de fond, c'est quoi ?</h2>
 <p>Une <strong>tâche de fond</strong> est un travail que le serveur fait tout seul, sans que personne ne clique : chercher des annonces, relire une fiche, mettre à jour le catalogue. En Node.js, on les programme avec <code>setInterval(fonction, délai)</code> : « appelle cette fonction toutes les N millisecondes » (<a href="#/serveur">chapitre 3</a>).</p>
@@ -25,13 +26,13 @@ setInterval(healthTask('ebay-checks',  checkNextEbaySale),  5000);              
     …                                           // puis on note la durée et les erreurs
   };
 }</code></pre>
-<p>Astuce technique : pour savoir <em>à quelle tâche</em> appartient un <code>console.error</code>, le code utilise <code>AsyncLocalStorage</code>, un mécanisme de Node qui « étiquette » tout ce qui découle d'un appel, même après des attentes asynchrones. Ainsi les tâches n'ont pas besoin d'être modifiées pour être suivies.</p>
+<p>Astuce technique (facultative) : pour savoir <em>à quelle tâche</em> appartient un message d'erreur (<code>console.error</code>), le code utilise <code>AsyncLocalStorage</code>, un mécanisme de Node qui « étiquette » tout ce qui découle d'un appel, même après des attentes asynchrones. Ainsi les tâches n'ont pas besoin d'être modifiées pour être suivies.</p>
 <p>La page Santé donne à chaque tâche un statut : <em>ok</em>, <em>attente</em>, <em>pause</em> (quota eBay atteint, séries en pause), <em>erreur</em>, <em>inactif</em>, <em>bloquée</em> (un passage dure depuis plus de 30 min), <em>arrêtée</em>… L'état est gardé dans <code>health-state.json</code> pour survivre au redémarrage.</p>
 
 <h3>Deux filets de sécurité</h3>
 <ul>
   <li><strong>Le témoin « ❤️ en vie »</strong> : toutes les 2 minutes, une ligne au journal (mémoire, quota eBay, dernière tâche eBay). Après un plantage, on voit jusqu'à quand tout allait bien.</li>
-  <li><strong>Le chien de garde</strong> : si aucune tâche eBay n'a abouti depuis 15 minutes alors qu'il reste du quota, le serveur considère qu'il est bloqué et s'arrête volontairement (<code>process.exit(1)</code>) ; le service systemd le relance (<a href="#/raspberry">chapitre 13</a>).</li>
+  <li><strong>Le chien de garde</strong> (<em>watchdog</em>, un surveillant automatique) : si aucune tâche eBay n'a abouti depuis 15 minutes alors qu'il reste du quota, le serveur considère qu'il est bloqué et s'arrête volontairement (<code>process.exit(1)</code>) ; le service systemd le relance (<a href="#/raspberry">chapitre 13</a>).</li>
 </ul>
 
 <h2>Le catalogue des tâches</h2>
@@ -49,6 +50,7 @@ setInterval(healthTask('ebay-checks',  checkNextEbaySale),  5000);              
 <tr><td><code>restock</code></td><td>tick 30 s</td><td>Radar de retours en stock des boutiques</td></tr>
 <tr><td><code>entretien</code></td><td>20 min après le démarrage, puis 1×/jour</td><td>Purge des vieilles annonces, VACUUM, caches, alerte disque</td></tr>
 </table>
+<p>Un <strong>tick</strong> (« tic » d'horloge) est un réveil régulier de la tâche : à chaque tick, elle regarde s'il y a quelque chose à faire, et souvent se rendort aussitôt.</p>
 <div class="note">Il existe d'autres boucles qui ne passent pas par <code>healthTask</code> : recalcul des cotes, rapports Discord, rappels de ventes, priorités des annonces (toutes les 30 min), bilan de précision de la cote (toutes les 24 h), etc.</div>
 
 <h2>Le cycle de vie d'une annonce</h2>
@@ -61,7 +63,7 @@ setInterval(healthTask('ebay-checks',  checkNextEbaySale),  5000);              
 <p>Champs utiles : <code>source</code> (ebay/vinted), <code>listing_id</code>, <code>card_name</code>, <code>card_number</code>, <code>price</code>, <code>first_seen</code>, <code>last_seen</code>, <code>checked_at</code> (dernière relecture), <code>end_time</code> (fin d'une enchère), <code>prio</code> (1 = carte que tu suis, 0 = repérée par série), <code>sold_qty</code>, <code>gone_suspect</code>…</p>
 
 <h3>Étape 1 : repérer les annonces</h3>
-<p>Trois chemins alimentent la table, tous via la fonction <code>upsertListing</code> (« insère ou met à jour ») :</p>
+<p>Trois chemins alimentent la table, tous via la fonction <code>upsertListing</code> (mot-valise anglais <em>update</em> + <em>insert</em> : « ajoute l'annonce si elle est nouvelle, sinon mets-la à jour ») :</p>
 <ol>
   <li><code>ebay-cards</code> : pour chaque carte suivie, une recherche eBay ; une carte relevée au plus toutes les 2 h ;</li>
   <li><code>ebay-series</code> : une recherche par série, des pages de 200 annonces. Chaque annonce est rattachée à sa carte par son <strong>numéro</strong> (« 125/197 ») <em>et</em> son nom ; lots, fausses cartes, gradées et titres sans numéro sont ignorés. Les séries sont revisitées selon leur âge (<code>SERIES_TIERS</code>) : dernière série chaque jour, moins de 6 mois chaque semaine, moins d'un an toutes les 2 semaines, au-delà chaque mois ;</li>
@@ -71,7 +73,7 @@ setInterval(healthTask('ebay-checks',  checkNextEbaySale),  5000);              
 <h3>Étape 2 : relire pour savoir si c'est vendu</h3>
 <p><code>checkNextEbaySale</code> choisit <strong>une seule</strong> chose à faire à chaque passage, dans cet ordre de priorité :</p>
 <ol>
-  <li><strong>Enchères terminées</strong> (<code>end_time</code> dépassé) : lecture individuelle ; si <code>estimatedSoldQuantity &gt; 0</code>, c'est une vente au prix final ;</li>
+  <li><strong>Enchères terminées</strong> (<code>end_time</code> dépassé ; une <em>enchère</em> se termine à une heure fixe au plus offrant, alors qu'un <em>achat immédiat</em> a un prix fixe) : lecture individuelle ; si <code>estimatedSoldQuantity &gt; 0</code>, c'est une vente au prix final ;</li>
   <li><strong>File des relectures individuelles</strong> (<code>_ebaySingleQueue</code>) : annonces qu'un lot a signalées comme possiblement vendues ;</li>
   <li><strong>Annonces « disparues »</strong> (voir plus bas) ;</li>
   <li><strong>Achats immédiats</strong>, d'abord ceux de tes cartes suivies (2 fois par jour), puis ceux à plusieurs exemplaires (tous les 5 jours), puis la rotation des séries : la relecture la plus ancienne d'abord, pas avant 3,5 jours.</li>
@@ -87,7 +89,7 @@ setInterval(healthTask('ebay-checks',  checkNextEbaySale),  5000);              
 <p>Pour une vente partielle, le lien enregistré est suffixé de <code>#v&lt;quantité&gt;</code> : la table <code>sold_items</code> exige un lien unique (<code>UNIQUE(link)</code>), et ce suffixe garde une ligne par exemplaire vendu.</p>
 
 <h3>Les annonces « disparues » : détecter sans relire 100 000 annonces</h3>
-<p>Il y a plus de 100 000 annonces suivies, et seulement quelques milliers de lectures possibles par jour (quota, <a href="#/ebay">chapitre 8</a>). Comment savoir lesquelles relire en priorité ? L'idée, introduite le 21-22 novembre 2026 :</p>
+<p>Il y a plus de 100 000 annonces en cours de suivi, et seulement quelques milliers de lectures possibles par jour (quota, <a href="#/ebay">chapitre 8</a>). Comment savoir lesquelles relire en priorité ? L'idée, introduite le 21-22 novembre 2026 :</p>
 <ol>
   <li>Le <strong>balayage</strong> (<code>ebay-sweep</code>) parcourt une série entière, page après page, et note sur chaque annonce vue la date du balayage (<code>sweep_seen</code>).</li>
   <li>À la fin d'un balayage <em>complet</em>, les annonces vues au balayage précédent mais pas à celui-ci sont marquées <strong>« disparues »</strong> (<code>gone_suspect</code>) : vendues, retirées… ou simplement mal classées par eBay.</li>
@@ -105,7 +107,7 @@ setInterval(healthTask('ebay-checks',  checkNextEbaySale),  5000);              
   <li><strong>Numéro</strong> : le champ « Numéro de carte » de la fiche eBay doit correspondre (le titre qui porte le bon numéro l'emporte, car les vendeurs se trompent dans les fiches) ;</li>
   <li><strong>Photo</strong> : l'image de l'annonce est comparée à l'image officielle (<a href="#/images">chapitre 12</a>). Sous 30 % de ressemblance (<code>PHOTO_MIN_SIMILARITY</code>) la vente est écartée, sauf si le titre porte le numéro complet exact et que le prix n'est pas anormalement bas (moins de 40 % de la cote). Sur Vinted, un titre sans numéro dans une série où le nom est ambigu exige 60 % (<code>PHOTO_STRICT_SIMILARITY</code>).</li>
 </ol>
-<p>Une vente écartée reste en base avec le statut <code>rejected</code> et sa raison, visible dans <strong>Veille &gt; Ventes détectées</strong>, où tu peux la réintégrer (« Inclure »). Sinon, elle est insérée dans <code>sold_items</code> avec sa source : <code>ebay-enchere</code>, <code>ebay-achat</code> ou <code>vinted</code>, puis le cache des prix de ce numéro est invalidé pour que la cote en tienne compte.</p>
+<p>Une vente écartée reste en base avec le statut <code>rejected</code> et sa raison, visible dans <strong>Veille &gt; Ventes détectées</strong>, où tu peux la réintégrer (« Inclure »). Sinon, elle est insérée dans <code>sold_items</code> avec sa source : <code>ebay-enchere</code>, <code>ebay-achat</code> ou <code>vinted</code>, puis le cache des prix de ce numéro est invalidé (la copie de calcul gardée en mémoire est jetée, pour forcer un nouveau calcul) afin que la cote en tienne compte.</p>
 <pre data-source="server.js : recordListingSale (raccourci)"><code>const reason = await saleRejectReason({ ...row, condition }, aspects);
 if (reason) {
   await dbRun("UPDATE tracked_listings SET status = 'rejected', reject_reason = ? … WHERE id = ?", […]);
@@ -128,13 +130,13 @@ await dbRun('INSERT OR IGNORE INTO sold_items (card_name, card_number, title, pr
 </table>
 <p>La règle des 24 h évite de compter comme vente une annonce simplement mise en pause ou réservée. Avant d'enregistrer, le code relit aussi le prix actuel de la fiche (<code>refreshVintedRowPrice</code>) : en octobre, une Mew vendue 100 € avait été enregistrée à 170 €, son prix au moment où elle avait été vue pour la dernière fois.</p>
 <div class="note">Vinted étant relu 2 fois par jour au plus, une annonce vendue entre deux lectures est datée au moment où on la voit vendue. Pour Vinted, c'est une approximation assumée.</div>
-<p>Plafond : 5 500 annonces Vinted actives suivies (<code>VINTED_MAX_ACTIVE</code>). À 30 s par lecture, deux jours suffisent à relire chacune ; au-delà, la tournée de repérage s'arrête. Le 12 décembre 2026, la cadence est passée de 40 à 30 s et le plafond de 4 000 à 5 500 (PR 28).</p>
+<p>Plafond : 5 500 annonces Vinted actives suivies (<code>VINTED_MAX_ACTIVE</code>). À 30 s par lecture, deux jours suffisent à relire chacune ; au-delà, la tournée de repérage s'arrête. Le 12 décembre 2026, la cadence est passée de 40 à 30 s et le plafond de 4 000 à 5 500 (PR 28, voir <a href="#/deploiement">chapitre 16</a> pour ce qu'est une PR).</p>
 
 <h2>Le rôle de l'entretien nocturne</h2>
 <p><code>dailyDbMaintenance</code> tourne 20 min après le démarrage de 4 h 30 puis toutes les 24 h :</p>
 <ul>
   <li><strong>purge</strong> des annonces terminées (expirées, disparues, invendues) vues pour la dernière fois il y a plus de 30 jours : jamais les ventes, ni les annonces écartées ou incluses à la main ;</li>
-  <li><strong>VACUUM</strong> (réécriture compacte de la base) seulement si l'espace récupérable dépasse 10 Mo et 10 % de la base, et s'il reste deux fois la taille de la base de libre ;</li>
+  <li><strong>VACUUM</strong> (réécriture compacte de la base, <a href="#/base">chapitre 4</a>) seulement si l'espace récupérable dépasse 10 Mo et 10 % de la base, et s'il reste deux fois la taille de la base de libre ;</li>
   <li><strong>ménage des caches</strong> (Chromium fermé, cache npm) ;</li>
   <li><strong>alerte Discord</strong> si la carte SD a moins de 300 Mo libres.</li>
 </ul>
@@ -143,7 +145,7 @@ await dbRun('INSERT OR IGNORE INTO sold_items (card_name, card_number, title, pr
 <p>Les ventes retenues sont lues par <code>cote.js</code> pour calculer la médiane (<a href="#/cote">chapitre 7</a>). Le serveur précalcule les cotes (« 🧮 Cotes calculées d'avance ») et chaque nuit un <strong>bilan de précision</strong> (<code>computePrecision</code>) compare les cotes aux ventes récentes pour mesurer leur écart.</p>
 
 <details class="quiz"><summary>Question : pourquoi ne pas relire toutes les annonces suivies chaque jour pour voir si elles sont vendues ?</summary>
-<p>Parce qu'il y a plus de 100 000 annonces et environ 4 950 appels eBay par jour, sachant qu'une relecture coûte un appel. On balaie donc les séries (200 annonces par appel), on repère celles qui ont disparu, et on ne relit que ces candidates, après confirmation d'un second balayage.</p></details>
+<p>Parce qu'il y a plus de 100 000 annonces en cours et environ 4 950 appels eBay par jour, sachant qu'une relecture coûte un appel. On balaie donc les séries (200 annonces par appel), on repère celles qui ont disparu, et on ne relit que ces candidates, après confirmation d'un second balayage.</p></details>
 <details class="quiz"><summary>Question : une annonce Vinted devient « achat impossible » sans badge « Vendu ». Est-elle comptée comme vendue tout de suite ?</summary>
 <p>Non. Elle passe en « maybe-sold » et le moment est noté. Elle n'est comptée vendue que si, au moins 24 h plus tard, l'achat est toujours impossible.</p></details>
 <details class="quiz"><summary>Question : où voir pourquoi une vente a été écartée ?</summary>

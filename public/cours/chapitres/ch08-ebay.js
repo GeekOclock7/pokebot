@@ -6,6 +6,7 @@ COURS.chapitre({
   duree: "40 min",
   html: `
 <p class="chapo">eBay est la source principale des prix de PokéBot. Après ce chapitre, tu sauras comment le serveur obtient le droit d'interroger eBay, ce qu'il lui demande, et pourquoi tout est compté appel par appel.</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) PokéBot interroge eBay par sa porte officielle pour programmes (l'API), avec des identifiants rangés dans <code>.env</code> ; (2) cette porte ne montre que les annonces <em>en cours</em>, pas les ventes passées : PokéBot doit donc repérer les annonces puis vérifier plus tard si elles se sont vendues ; (3) eBay autorise 5 000 appels par jour, et toutes les tâches se partagent ce budget. Un <em>appel</em> = une question posée à eBay.</div>
 
 <h2>Une API, c'est quoi déjà ?</h2>
 <p>Une <strong>API</strong> (interface de programmation) est une « porte d'entrée pour programmes » : au lieu d'afficher une page faite pour un humain, le site renvoie des données brutes en JSON (voir <a href="#/bases">chapitre 1</a>). eBay propose plusieurs API officielles. PokéBot utilise surtout l'<strong>API Browse</strong> (« parcourir »), qui permet de :</p>
@@ -13,11 +14,11 @@ COURS.chapitre({
   <li><strong>chercher</strong> des annonces en cours : <code>item_summary/search</code> (jusqu'à 200 résultats par page) ;</li>
   <li><strong>lire une annonce</strong> précise : <code>item/{id}</code>, avec son prix, son état, et surtout la <em>quantité vendue</em>.</li>
 </ul>
-<p>C'est la voie officielle : eBay sait qui appelle, et accepte. Pas de navigateur maquillé, pas de contournement (décision fixe du projet, voir CLAUDE.md).</p>
+<p>C'est la voie officielle : eBay sait qui appelle, et accepte. Pas de navigateur maquillé, pas de contournement (décision fixe du projet, écrite dans le fichier de consignes <code>CLAUDE.md</code>).</p>
 
 <h2>Prouver qui on est : le jeton OAuth</h2>
 <p>Pour utiliser l'API, il faut un compte <strong>eBay Developer</strong>, qui fournit deux identifiants : <code>EBAY_CLIENT_ID</code> et <code>EBAY_CLIENT_SECRET</code>. Ils vivent dans le fichier <code>.env</code> de la machine qui héberge le site, jamais dans le code (<a href="#/serveur">chapitre 3</a>).</p>
-<p>Ces identifiants ne sont pas envoyés à chaque requête. Le serveur les échange d'abord contre un <strong>jeton</strong> (token) temporaire, selon la méthode standard <strong>OAuth « client credentials »</strong> : « je suis l'application X, voici mon secret, donne-moi un laissez-passer ». Le jeton dure environ deux heures ; il est gardé en mémoire et redemandé une minute avant son expiration.</p>
+<p>Ces identifiants ne sont pas envoyés à chaque requête. Le serveur les échange d'abord contre un <strong>jeton</strong> (<em>token</em>, un laissez-passer numérique) temporaire, selon la méthode standard <strong>OAuth « client credentials »</strong> (OAuth est la norme la plus répandue pour délivrer ce genre de laissez-passer) : « je suis l'application X, voici mon secret, donne-moi un laissez-passer ». Le jeton dure environ deux heures ; il est gardé en mémoire et redemandé une minute avant son expiration.</p>
 <pre data-source="server.js : getEbayToken (raccourci)"><code>async function getEbayToken() {
   if (_ebayToken &amp;&amp; Date.now() &lt; _ebayTokenExpiry) return _ebayToken;   // encore valable : on le réutilise
   …
@@ -46,8 +47,8 @@ COURS.chapitre({
 <p>Pour calculer une cote, l'idéal serait la liste des <em>ventes réussies</em>. Or :</p>
 <ul>
   <li>l'API Browse ne montre que les annonces <strong>en cours</strong> ;</li>
-  <li>l'API des ventes passées (<em>Marketplace Insights</em>) est réservée aux partenaires d'eBay (demande d'accès « en sommeil » dans la passation) ;</li>
-  <li>l'ancienne <em>Finding API</em> (<code>findCompletedItems</code>) et la lecture de la page « Vendus » (<code>LH_Sold=1</code>) échouaient à 100 % (erreurs 403/418). Le code les a coupées : <code>EBAY_FINDING_SCRAPE_ENABLED = false</code>, plus un « disjoncteur » (<code>cbShouldSkip</code>) qui arrête de retenter une méthode qui vient d'échouer ;</li>
+  <li>l'API des ventes passées (<em>Marketplace Insights</em>) est réservée aux partenaires d'eBay (demande d'accès « en sommeil » d'après la passation, le carnet de bord du projet) ;</li>
+  <li>l'ancienne <em>Finding API</em> (<code>findCompletedItems</code>) et la lecture de la page « Vendus » (<code>LH_Sold=1</code>) échouaient à 100 % (erreurs 403/418 : eBay refusait, en reconnaissant un robot). Le code les a coupées : <code>EBAY_FINDING_SCRAPE_ENABLED = false</code>, plus un « disjoncteur » (<code>cbShouldSkip</code>) qui arrête de retenter une méthode qui vient d'échouer ;</li>
   <li>la page des ventes terminées, ouverte avec Chromium et la session eBay (<code>ebay-cookies.json</code>), refuse le Pi presque toujours.</li>
 </ul>
 <p>D'où l'idée centrale du projet : <strong>PokéBot construit lui-même son historique de ventes</strong>. Il repère des annonces en cours, les garde en mémoire dans la table <code>tracked_listings</code>, puis les relit plus tard. Même terminée, une annonce lue par <code>item/{id}</code> indique <code>estimatedSoldQuantity</code> : si elle est supérieure à 0, c'est une vente. Tout le détail est au <a href="#/taches">chapitre 10</a>.</p>
@@ -57,7 +58,7 @@ COURS.chapitre({
 <p>eBay limite l'API Browse à <strong>5 000 appels par jour</strong> pour ces clés. Au-delà, il refuse. Toute la conception des tâches eBay découle de ce chiffre.</p>
 
 <h3>Quelle « journée » ?</h3>
-<p>Le compteur d'eBay ne repart pas à zéro à minuit à Paris, mais à <strong>minuit heure du Pacifique</strong> (Californie), soit vers <strong>9 h à Paris</strong>. Le code a été corrigé le 9 novembre 2026 après mesure : la « journée eBay » est calculée dans le fuseau <code>America/Los_Angeles</code>.</p>
+<p>Le compteur d'eBay ne repart pas à zéro à minuit à Paris, mais à <strong>minuit heure du Pacifique</strong> (le fuseau horaire de la Californie, où se trouve eBay) (Californie), soit vers <strong>9 h à Paris</strong>. Le code a été corrigé le 9 novembre 2026 après mesure : la « journée eBay » est calculée dans le fuseau <code>America/Los_Angeles</code>.</p>
 <pre data-source="server.js : compteur du quota (raccourci)"><code>const EBAY_QUOTA_FILE = path.join(__dirname, 'ebay-quota.json');
 const ebayQuotaDay = () =&gt; new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
 function countEbayApiCall() {
@@ -100,7 +101,7 @@ const EBAY_API_DAILY_CAP = 4950;              // tâches de fond coupées ici (l
 <p>Exemple : il reste 12 h (43 200 s), 1 000 appels déjà faits, 800 réservés aux autres tâches. Budget = 4 950 − 1 000 − 800 = 3 150 lectures, soit une toutes les 43 200 / 3 150 ≈ <strong>14 s</strong>. Si une Analyse manuelle consomme d'un coup, le budget baisse et le rythme ralentit tout seul.</p>
 
 <h3>Une seule requête eBay à la fois</h3>
-<p>Sur le Pi (1 Go de mémoire), deux requêtes simultanées suffisent à tout ralentir. Les tâches de fond partagent donc un <strong>verrou</strong> : une variable <code>_ebayBgBusy</code> que l'on « prend » avant l'appel et que l'on « rend » dès la réponse reçue.</p>
+<p>Sur le Pi (1 Go de mémoire), deux requêtes simultanées suffisent à tout ralentir. Les tâches de fond partagent donc un <strong>verrou</strong> (comme le bâton de parole d'une réunion : seul celui qui le tient peut parler) : une variable <code>_ebayBgBusy</code> que l'on « prend » avant l'appel et que l'on « rend » dès la réponse reçue.</p>
 <pre data-source="server.js : bgAcquire / bgRelease"><code>function bgAcquire() {
   if (_ebayBgBusy) return null;                 // quelqu'un d'autre parle déjà à eBay : on passe son tour
   const token = Symbol('bg');
@@ -121,6 +122,7 @@ function bgRelease(token) {
   <li>d'abord la page « Vendus » d'eBay, ouverte dans Chromium (fonction nommée <code>searchEbayPlaywright</code>, même si c'est Puppeteer qui tourne). Ces visites passent par une file d'attente (<code>ebayAcquire</code>) : une seule à la fois, avec un écart tiré au hasard de 15 à 30 s pour une Analyse manuelle et de 30 à 60 s pour une automatique. Après un blocage par eBay, pause d'une heure ;</li>
   <li>en dernier recours, l'API Browse (<code>searchEbayBrowse</code>), qui ne donne que des annonces en cours.</li>
 </ol>
+<div class="attention"><strong>Écart avec les décisions fixes.</strong> La visite de la page « Vendus » par Chromium utilise les modules <code>puppeteer-extra</code> et <code>puppeteer-extra-plugin-stealth</code> (« furtif »), dont le rôle, d'après le commentaire du code lui-même, est de « contourner la détection eBay ». Or CLAUDE.md interdit le « navigateur maquillé ». Ce chapitre décrit le code tel qu'il est ; c'est à toi de dire s'il faut retirer ce module ou garder cette exception pour les Analyses manuelles.</div>
 <p><code>searchEbayBrowse</code> compte ses appels (<code>countEbayApiCall</code>) mais n'est pas bloquée par le plafond des tâches de fond : c'est elle qui utilise la réserve. Les ventes de la cote, elles, viennent de la base (<a href="#/cote">chapitre 7</a>).</p>
 
 <h2>Où sont les réglages et secrets eBay</h2>

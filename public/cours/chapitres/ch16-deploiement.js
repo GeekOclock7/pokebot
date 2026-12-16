@@ -6,18 +6,19 @@ COURS.chapitre({
   duree: "35 min",
   html: `
 <p class="chapo">Depuis le 8 décembre, une modification de PokéBot suit toujours le même chemin : une branche, une pull request sur GitHub, une fusion, puis une mise à jour sur la machine du site. Ce chapitre explique chaque maillon.</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) le code de référence est sur GitHub ; (2) toute modification est d'abord <em>proposée</em> (une pull request), tu la relis et tu l'acceptes ; (3) ensuite seulement, tu lances une commande sur la machine du site pour qu'elle récupère la nouvelle version. Rien n'arrive sur le site sans ton feu vert.</div>
 
 <h2>Git et GitHub : deux choses différentes</h2>
 <ul>
   <li><strong>Git</strong> est un programme installé sur ta machine. Il enregistre l'<em>historique</em> d'un dossier : chaque enregistrement, un <strong>commit</strong>, est une photo des fichiers avec un message, un auteur et une date. On peut revenir à n'importe quel commit.</li>
   <li><strong>GitHub</strong> est un site qui héberge une copie de ce dossier (un <strong>dépôt</strong>, <em>repository</em>) et offre des outils pour travailler à plusieurs ou avec une IA. Le dépôt de PokéBot s'appelle <code>GeekOclock7/pokebot</code>.</li>
 </ul>
-<p>Le dépôt est <strong>public en consultation</strong> (pour ton portfolio) mais <strong>sans licence</strong> : le README précise « tous droits réservés », donc personne n'a le droit de le réutiliser.</p>
+<p>Le dépôt est <strong>public en consultation</strong> (pour ton portfolio) mais <strong>sans licence</strong> (une <em>licence</em> est le texte qui dit ce que les autres ont le droit de faire du code) : le README précise « tous droits réservés », donc personne n'a le droit de le réutiliser.</p>
 
 <h3>Les mots à connaître</h3>
 <table>
 <tr><th>Mot</th><th>Sens</th><th>Exemple PokéBot</th></tr>
-<tr><td>commit</td><td>Un enregistrement de l'historique.</td><td><code>08e6367</code> « Préparer la migration du site du Raspberry Pi vers un PC portable Windows ».</td></tr>
+<tr><td>commit</td><td>Un enregistrement de l'historique. Il est désigné par une empreinte (<em>hash</em>), une suite de chiffres et de lettres dont on ne montre souvent que les 7 premiers caractères.</td><td><code>08e6367</code> « Préparer la migration du site du Raspberry Pi vers un PC portable Windows ».</td></tr>
 <tr><td>branche</td><td>Une ligne de travail parallèle, pour modifier sans toucher à la version officielle.</td><td><code>main</code> est la branche officielle ; chaque fil de travail crée la sienne (<code>claude/…</code>).</td></tr>
 <tr><td>pull request (PR)</td><td>La demande de fusionner une branche dans <code>main</code>, avec la liste des changements à relire.</td><td>PR 28, PR 29…</td></tr>
 <tr><td>merge (fusion)</td><td>Intégrer la branche dans <code>main</code>.</td><td>« Merge pull request #29 from … ».</td></tr>
@@ -110,10 +111,10 @@ done</code></pre>
 
 <h2>Un bémol : GitHub ne vérifie pas tout</h2>
 <p>Le dépôt n'a pas de tests automatiques ni de dossier <code>.github</code> : rien ne contrôle une PR avant la fusion, à part la relecture. Les garde-fous sont dans le déploiement lui-même : <code>node --check</code> avec retour arrière automatique, puis <code>verifier-site.js</code> après le redémarrage. D'où la prudence : une PR qui touche <code>server.js</code> est toujours suivie de la lecture du journal.</p>
-<div class="note">Une session de travail Claude dans le cloud <strong>n'a pas de réseau vers la machine du site</strong> : elle ne peut que modifier le code (PR). C'est toi qui lances la mise à jour, et c'est précisément le but : tu gardes la main sur ce qui arrive sur le site en production.</div>
+<div class="note">Une session de travail Claude « dans le cloud » (sur un ordinateur distant d'Anthropic, pas chez toi) <strong>n'a pas de réseau vers la machine du site</strong> : elle ne peut que modifier le code (PR). C'est toi qui lances la mise à jour, et c'est précisément le but : tu gardes la main sur ce qui arrive sur le site en production.</div>
 
 <details class="quiz"><summary>Question : pourquoi <code>mettre-a-jour.sh</code> refuse-t-il de s'exécuter si un fichier de code a été modifié sur la machine ?</summary>
 <p>Parce que la mise à jour remplace les fichiers par ceux de GitHub : ta modification locale serait perdue sans prévenir. Mieux vaut s'arrêter et demander. Toute modification de code doit passer par une PR pour être conservée.</p></details>
-<details class="quiz"><summary>Question : tu as supprimé par erreur un jeton dans un commit déjà envoyé sur GitHub. Est-ce réglé ?</summary>
+<details class="quiz"><summary>Question : tu as envoyé par erreur un jeton sur GitHub, puis tu l'as supprimé dans un commit suivant. Est-ce réglé ?</summary>
 <p>Non. Le jeton reste lisible dans les anciens commits. Il faut le révoquer et en générer un nouveau chez le service concerné (Discord, eBay, Cloudflare…), puis mettre le nouveau dans <code>.env</code>.</p></details>
 `});

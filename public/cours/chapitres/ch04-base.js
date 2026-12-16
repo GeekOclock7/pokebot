@@ -6,6 +6,7 @@ COURS.chapitre({
   duree: "40 min",
   html: `
 <p class="chapo">Toute la mémoire de PokéBot (ventes, annonces suivies, cotes, objectifs, stock, comptes) tient dans un seul fichier : <code>prices.db</code>. Après ce chapitre, tu sauras ce qu'il contient, comment le serveur lui parle, et pourquoi on ne le copie jamais « à la main ».</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) la base est un fichier, <code>prices.db</code>, rangé en <strong>tables</strong> comme un classeur de tableur ; (2) on lui parle en <strong>SQL</strong>, avec quatre verbes (lire, ajouter, modifier, supprimer) ; (3) on ne la copie jamais avec l'explorateur de fichiers pendant que le site tourne, on passe par les scripts de sauvegarde. Les parties sur le WAL, les transactions et les index peuvent être survolées à la première lecture.</div>
 
 <h2>Une base de données, c'est quoi ?</h2>
 <p>Une <strong>base de données</strong> est un rangement organisé en <strong>tables</strong>. Une table ressemble à une feuille de tableur : des <strong>colonnes</strong> fixes (nom, prix, date…) et une <strong>ligne</strong> par élément (une vente, une annonce…). La différence avec un tableur : on peut y chercher très vite parmi des centaines de milliers de lignes, plusieurs programmes peuvent y écrire sans tout abîmer, et une coupure de courant ne laisse pas le fichier à moitié écrit.</p>
@@ -40,7 +41,7 @@ WHERE created_at &gt; datetime('now', '-200 days') AND (excluded IS NULL OR excl
 <table>
 <tr><th>Table</th><th>Ce qu'elle contient</th></tr>
 <tr><td><code>sold_items</code></td><td>Les <strong>ventes</strong> (eBay et Vinted) : prix, date, titre, lien, état, variante. La matière première de la cote.</td></tr>
-<tr><td><code>tracked_listings</code></td><td>Les <strong>annonces suivies</strong> (plus de 100 000) : leur statut (<code>active</code>, <code>sold</code>, <code>gone</code>, <code>unsold</code>, <code>expired</code>) dit si elles ont été vendues. Voir chapitre 10.</td></tr>
+<tr><td><code>tracked_listings</code></td><td>Les <strong>annonces suivies</strong> (des centaines de milliers de lignes, dont plus de 100 000 annonces encore en cours de suivi) : leur statut (<code>active</code>, <code>sold</code>, <code>gone</code>, <code>unsold</code>, <code>expired</code>) dit si elles ont été vendues. Voir chapitre 10.</td></tr>
 <tr><td><code>card_cotes</code></td><td>Les <strong>cotes calculées d'avance</strong> pour les ~20 000 cartes du catalogue (une ligne par carte, le résultat rangé en JSON).</td></tr>
 <tr><td><code>auto_series_sets</code>, <code>auto_series_cards</code></td><td>Le <strong>catalogue</strong> des séries et cartes françaises, venu de TCGdex.</td></tr>
 <tr><td><code>analyses</code></td><td>L'historique des Analyses (onglet « Base de données »).</td></tr>
@@ -65,7 +66,7 @@ WHERE created_at &gt; datetime('now', '-200 days') AND (excluded IS NULL OR excl
 )</code></pre>
 <ul>
   <li><code>id INTEGER PRIMARY KEY AUTOINCREMENT</code> : chaque ligne reçoit un numéro unique, attribué automatiquement. C'est la <strong>clé primaire</strong>.</li>
-  <li><code>NOT NULL</code> : la colonne est obligatoire. <code>DEFAULT</code> : la valeur mise si on ne dit rien.</li>
+  <li><code>NOT NULL</code> : la colonne est obligatoire (<code>NULL</code> veut dire « vide, aucune valeur »). <code>DEFAULT</code> : la valeur mise si on ne dit rien.</li>
   <li><code>UNIQUE(link)</code> : deux ventes ne peuvent pas avoir le même lien. C'est ce qui empêche les <strong>doublons</strong> quand la même vente est retrouvée deux fois.</li>
 </ul>
 
@@ -78,7 +79,7 @@ db.run(\`ALTER TABLE sold_items ADD COLUMN variant TEXT\`, () =&gt; {});</code><
 <p>Cette astuce s'appelle une <strong>migration</strong> : la base d'une ancienne version se met à niveau toute seule, sans perdre de données. Chaque colonne est datée en commentaire, ce qui raconte l'histoire du projet.</p>
 
 <h2>Comment le serveur parle à la base</h2>
-<p>La bibliothèque <code>sqlite3</code> fonctionne avec des « fonctions de rappel » (on lui donne une fonction qu'elle appellera quand la réponse arrive). Pour pouvoir écrire <code>await</code> (chapitre 3), <code>server.js</code> enveloppe ces appels dans trois petits outils :</p>
+<p>La bibliothèque <code>sqlite3</code> fonctionne avec des « fonctions de rappel » (on lui donne une fonction qu'elle appellera quand la réponse arrive, comme laisser son numéro pour être rappelé). Pour pouvoir écrire <code>await</code> (« attends le résultat », chapitre 3), <code>server.js</code> enveloppe ces appels dans des <strong>promesses</strong> (<code>Promise</code>) : un objet JavaScript qui représente « un résultat qui arrivera plus tard », comme le ticket qu'on te donne au comptoir en attendant ta commande. Trois petits outils font cela :</p>
 <pre data-source="server.js"><code>const dbAll = (sql, p=[]) =&gt; new Promise((res,rej) =&gt; db.all(sql, p, (e,r) =&gt; e ? rej(e) : res(r)));
 const dbRun = (sql, p=[]) =&gt; new Promise((res,rej) =&gt; db.run(sql, p, function(e) { e ? rej(e) : res(this); }));
 const dbGet = (sql, p=[]) =&gt; new Promise((res,rej) =&gt; db.get(sql, p, (e,r) =&gt; e ? rej(e) : res(r)));</code></pre>
@@ -92,7 +93,7 @@ const dbGet = (sql, p=[]) =&gt; new Promise((res,rej) =&gt; db.get(sql, p, (e,r)
 <h3>Les points d'interrogation : la protection contre l'injection SQL</h3>
 <p>Regarde la suppression d'une analyse :</p>
 <pre data-source="server.js (route DELETE /api/db/:id)"><code>await dbRun('DELETE FROM analyses WHERE id=?', [parseInt(req.params.id)]);</code></pre>
-<p>Le <code>?</code> est une <strong>case à remplir</strong> : la valeur est envoyée à part, dans la liste <code>[…]</code>. SQLite la traite toujours comme une simple donnée, jamais comme un morceau de commande.</p>
+<p>Le <code>?</code> est une <strong>case à remplir</strong> : la valeur est envoyée à part, dans la liste <code>[…]</code>. SQLite la traite toujours comme une simple donnée, jamais comme un morceau de commande. (<code>req.params.id</code> est le numéro écrit dans l'adresse demandée, par exemple le 12 de <code>/api/db/12</code> ; <code>parseInt</code> le transforme en nombre.)</p>
 <div class="securite">Si on collait directement le texte tapé par un visiteur dans la commande SQL, quelqu'un pourrait taper un morceau de SQL (par exemple « 1 OR 1=1 ») et faire effacer toute la table. C'est l'<strong>injection SQL</strong>, une des attaques les plus connues. Règle du projet : les valeurs passent <em>toujours</em> par des <code>?</code>.</div>
 
 <h2>Le mode WAL : lire pendant qu'on écrit</h2>
@@ -114,7 +115,7 @@ const dbGet = (sql, p=[]) =&gt; new Promise((res,rej) =&gt; db.get(sql, p, (e,r)
 <div class="attention">Avec le WAL, la base n'est plus <em>un</em> fichier mais trois : <code>prices.db</code>, <code>prices.db-wal</code> et <code>prices.db-shm</code>. Les dernières écritures peuvent n'être que dans le <code>-wal</code>. Copier <code>prices.db</code> seul, site lancé, donne donc une copie incomplète, voire abîmée. Voir « Copier la base proprement » plus bas.</div>
 
 <h3>Une deuxième connexion pour les gros parcours</h3>
-<p>Une <strong>connexion</strong> est une « ligne téléphonique » ouverte vers la base. SQLite ne traite qu'une requête à la fois par connexion. Quand une tâche de fond relisait des centaines de milliers d'annonces, chaque page du site attendait derrière (jusqu'à une minute sur le Pi). Depuis le 6 décembre 2026, ces gros parcours passent par une deuxième connexion, <strong>en lecture seule</strong> :</p>
+<p>Une <strong>connexion</strong> est une « ligne téléphonique » ouverte vers la base. (Cette partie est plus technique : elle explique une correction de lenteur, tu peux la survoler.) SQLite ne traite qu'une requête à la fois par connexion. Quand une tâche de fond relisait des centaines de milliers d'annonces, chaque page du site attendait derrière (jusqu'à une minute sur le Pi). Depuis le 6 décembre 2026, ces gros parcours passent par une deuxième connexion, <strong>en lecture seule</strong> :</p>
 <pre data-source="server.js (dbBgConn)"><code>_dbBg = new sqlite3.Database(path.join(__dirname, 'prices.db'), sqlite3.OPEN_READONLY, err =&gt; { … });</code></pre>
 <p>Les outils <code>dbBgAll</code> / <code>dbBgGet</code> l'utilisent. Grâce au WAL, elle tourne à côté de la connexion principale sans la bloquer. Si elle ne s'ouvre pas, le code se rabat sur la connexion principale.</p>
 
@@ -132,7 +133,7 @@ const dbGet = (sql, p=[]) =&gt; new Promise((res,rej) =&gt; db.get(sql, p, (e,r)
 <p>Le détail important est <code>_dbTxChain</code> : c'est une <strong>file d'attente</strong>. Deux transactions ne peuvent pas s'ouvrir en même temps sur la même connexion, alors chacune attend que la précédente soit finie. L'outil <code>withDbExclusive</code> utilise la même file pour le <code>VACUUM</code> (voir plus bas), qui tombait parfois au milieu d'une transaction (« cannot VACUUM from within a transaction », 3 décembre 2026).</p>
 
 <h2>Les index : retrouver vite</h2>
-<p>Sans aide, chercher « la prochaine annonce Vinted à vérifier » oblige SQLite à parcourir <em>toutes</em> les annonces (~265 000). Un <strong>index</strong> est comme l'index d'un livre : une liste triée qui mène directement aux bonnes lignes.</p>
+<p>Sans aide, chercher « la prochaine annonce Vinted à vérifier » oblige SQLite à parcourir <em>toutes</em> les lignes de <code>tracked_listings</code> (~265 000, annonces terminées comprises). Un <strong>index</strong> est comme l'index d'un livre : une liste triée qui mène directement aux bonnes lignes.</p>
 <pre data-source="server.js (index partiels, 6 déc. 2026)"><code>CREATE INDEX IF NOT EXISTS idx_tl_vinted_check ON tracked_listings (checked_at)
   WHERE source = 'vinted' AND status = 'active'</code></pre>
 <p>Le <code>WHERE</code> en fait un <strong>index partiel</strong> : il ne contient que les annonces Vinted actives, donc il reste petit. Ces index sont créés 20 s après le démarrage, pour ne pas ralentir le lancement.</p>
@@ -156,7 +157,7 @@ const dbGet = (sql, p=[]) =&gt; new Promise((res,rej) =&gt; db.get(sql, p, (e,r)
 </ul>
 
 <h2>Où est le fichier, et comment le copier proprement</h2>
-<p>Dans le code, la base est toujours au même endroit : <code>prices.db</code> dans le dossier du programme (<code>path.join(__dirname, 'prices.db')</code>). Sur le Pi, depuis le 13 décembre 2026, le fichier est en réalité stocké sur la <strong>clé USB</strong>, plus rapide que la carte SD ; l'ancienne copie est restée sur la SD sous le nom <code>prices.db.sur-sd</code>. La bascule a été faite par un script posé sur le Pi (<code>~/passer-base-sur-cle.sh</code>) ; je n'ai pas pu lire ce script depuis le dépôt, donc le mécanisme exact (lien vers la clé, a priori) est à vérifier sur le Pi.</p>
+<p>Dans le code, la base est toujours au même endroit : <code>prices.db</code> dans le dossier du programme (<code>path.join(__dirname, 'prices.db')</code>). Sur le Pi, depuis le 13 décembre 2026, le fichier est en réalité stocké sur la <strong>clé USB</strong>, plus rapide que la carte SD ; l'ancienne copie est restée sur la SD sous le nom <code>prices.db.sur-sd</code>. La bascule a été faite par un script posé sur le Pi (<code>~/passer-base-sur-cle.sh</code>). Ce script n'est pas dans le dépôt GitHub : le mécanisme exact (a priori un « lien », un raccourci qui fait pointer <code>prices.db</code> vers la clé) reste à vérifier sur le Pi.</p>
 <div class="note">Il y a une deuxième base, plus petite : <code>sessions.db</code>, qui garde les connexions ouvertes (chapitre 6). Ni l'une ni l'autre ne va sur GitHub : <code>*.db</code> est dans <code>.gitignore</code>.</div>
 
 <h3>VACUUM INTO : la seule bonne façon de copier</h3>

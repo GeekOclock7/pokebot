@@ -6,6 +6,7 @@ COURS.chapitre({
   duree: "40 min",
   html: `
 <p class="chapo">Ce chapitre est une trousse de secours : d'abord les contrôles de routine, puis un tableau « symptôme → cause probable → quoi faire », avec les vraies commandes du projet.</p>
+<div class="note"><strong>Si tu débutes</strong>, le réflexe en trois temps : (1) ouvre <strong>Réglages &gt; Santé des tâches</strong> sur le site ; (2) si le site ne s'ouvre pas, note le code d'erreur affiché par Cloudflare (502 ou 530) et cherche-le dans le premier tableau ci-dessous ; (3) après tout redémarrage, vérifie que ça remarche vraiment avant de passer à autre chose. Les commandes sont à copier telles quelles dans un terminal.</div>
 
 <div class="note">Les commandes sont données pour le <strong>Pi</strong> (bash, <code>systemctl</code>, <code>journalctl</code>) et, quand elles existent, pour le <strong>PC Windows</strong> (<code>pokebot.ps1</code>, voir <a href="#/migration-pc">chapitre 17</a>). Sur le PC, tout se lance depuis <code>C:\\pokebot</code>.</div>
 
@@ -50,7 +51,7 @@ node ~/pokemon-bot/deploy/verifier-site.js</code></pre>
 <tr><td>Cloudflare, erreur <strong>530 / 1033</strong></td><td>Aucun connecteur du tunnel n'est relié : cloudflared arrêté, ou machine éteinte ou figée.</td><td>Vérifier que la machine est allumée ; <code>systemctl is-active cloudflared</code> (Pi) ou service <code>cloudflared</code> (PC) ; regarder le connecteur dans Cloudflare Zero Trust &gt; Tunnels.</td></tr>
 <tr><td>Cloudflare, erreur <strong>502</strong></td><td>Le tunnel marche mais PokéBot ne répond pas sur <code>localhost:3333</code>.</td><td>Journal ; <code>sudo systemctl restart pokebot</code> (Pi) / <code>pokebot.ps1 redemarrer</code> (PC).</td></tr>
 <tr><td>Ouvre en local, pas depuis la 4G</td><td>Tunnel ou DNS.</td><td>Même contrôle du connecteur ; le CNAME <code>pokebot</code> a pu disparaître (voir <a href="#/cloudflare">chapitre 14</a>).</td></tr>
-<tr><td>Le Pi répond au ping mais pas en SSH, journal qui s'arrête net</td><td>Gel complet du Pi (carte SD ou alimentation).</td><td>Débrancher l'alimentation <strong>10 s</strong>, rebrancher, attendre 2 min. Puis <code>journalctl -b -1</code> et <code>vcgencmd get_throttled</code>.</td></tr>
+<tr><td>Le Pi répond au <em>ping</em> (un simple test « es-tu là ? » envoyé par le réseau, commande <code>ping pokebot.local</code>) mais pas en SSH, journal qui s'arrête net</td><td>Gel complet du Pi (carte SD ou alimentation).</td><td>Débrancher l'alimentation <strong>10 s</strong>, rebrancher, attendre 2 min. Puis <code>journalctl -b -1</code> et <code>vcgencmd get_throttled</code>.</td></tr>
 </table>
 
 <h3>Il démarre mal</h3>
@@ -65,7 +66,7 @@ node ~/pokemon-bot/deploy/verifier-site.js</code></pre>
 <h3>Il est lent ou « se fige » par moments</h3>
 <p>Cherche les <code>⏱ Blocage</code> au journal : la ligne nomme les requêtes et tâches de fond en cours. Causes déjà rencontrées :</p>
 <ul>
-  <li><strong>Carte SD lente</strong> (écritures de plusieurs secondes) : seule vraie solution, changer de support (SSD USB) ou de machine.</li>
+  <li><strong>Carte SD lente</strong> (écritures de plusieurs secondes) : seule vraie solution, changer de support (un SSD USB, disque rapide sans pièce mobile, branché en USB) ou de machine.</li>
   <li><strong>Lecture synchrone d'un fichier</strong> (<code>readFileSync</code>) : bloquait 10 s ; corrigée (PR 22), les petits fichiers sont gardés en mémoire.</li>
   <li><strong>Mémoire pleine</strong> du Pi, qui force des lectures sur la SD (<code>free -m</code>).</li>
 </ul>
@@ -98,7 +99,7 @@ node ~/pokemon-bot/deploy/verifier-site.js</code></pre>
 <table>
 <tr><th>Action</th><th>Pi</th><th>PC Windows</th></tr>
 <tr><td>Redémarrer le site</td><td>bouton du site, ou <code>sudo systemctl restart pokebot</code></td><td>bouton du site, ou <code>pokebot.ps1 redemarrer</code></td></tr>
-<tr><td>Arrêter</td><td><code>sudo systemctl stop pokebot pokebot-tunnel</code></td><td><code>pokebot.ps1 arreter</code></td></tr>
+<tr><td>Arrêter</td><td><code>sudo systemctl stop pokebot</code> (et <code>cloudflared</code> pour couper aussi le tunnel)</td><td><code>pokebot.ps1 arreter</code></td></tr>
 <tr><td>Redémarrer la machine</td><td><code>sudo reboot</code> (aussi chaque nuit à 4h30)</td><td>redémarrage Windows : la tâche relance PokéBot tout seul</td></tr>
 <tr><td>Après un gel complet</td><td>débrancher 10 s</td><td>bouton d'alimentation</td></tr>
 </table>

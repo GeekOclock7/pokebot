@@ -6,6 +6,7 @@ COURS.chapitre({
   duree: "40 min",
   html: `
 <p class="chapo">Tout ce que tu vois dans ton navigateur vient du dossier <code>public/</code>. Après ce chapitre, tu sauras quel fichier dessine quoi, comment un clic devient une demande au serveur, et pourquoi une modification apparaît (ou pas) chez toi.</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) la page est construite avec trois langages, HTML (le squelette), CSS (l'apparence) et JavaScript (les réactions aux clics) ; (2) quand tu cliques sur un onglet, le JavaScript demande les données au serveur puis remplit la page ; (3) si une modification n'apparaît pas, c'est souvent une vieille copie gardée en mémoire (le <strong>cache</strong>) : <code>Ctrl+F5</code> recharge tout.</div>
 
 <h2>Les trois langages du navigateur</h2>
 <p>Un navigateur comprend trois langages, chacun avec son rôle :</p>
@@ -15,10 +16,10 @@ COURS.chapitre({
 <tr><td><strong>CSS</strong></td><td>l'apparence : couleurs, tailles, placement</td><td>la peinture et la déco</td><td><code>public/css/app.css</code>, <code>public/mobile.css</code></td></tr>
 <tr><td><strong>JavaScript</strong></td><td>le comportement : réagir aux clics, demander des données, mettre la page à jour</td><td>l'électricité</td><td><code>public/js/*.js</code> (un fichier par onglet)</td></tr>
 </table>
-<p>PokéBot n'utilise <strong>aucun framework</strong> (pas de React, Vue…) : c'est du JavaScript « natif », tel que le navigateur le comprend directement. Avantage : rien à compiler, les fichiers sont envoyés tels quels. Inconvénient : il faut un peu de rigueur pour que les fichiers ne se marchent pas dessus.</p>
+<p>PokéBot n'utilise <strong>aucun framework</strong> (une grosse boîte à outils toute faite pour construire des interfaces, comme React ou Vue) : c'est du JavaScript « natif », tel que le navigateur le comprend directement. Avantage : rien à transformer avant l'envoi (pas d'étape de « compilation »), les fichiers sont envoyés tels quels. Inconvénient : il faut un peu de rigueur pour que les fichiers ne se marchent pas dessus.</p>
 
 <h2>Une seule page : index.html</h2>
-<p>Le site est une <strong>application d'une seule page</strong> : le navigateur charge <code>index.html</code> une fois, puis le JavaScript remplace des morceaux de la page au lieu de charger une nouvelle page à chaque clic. Le fichier contient :</p>
+<p>Le HTML est fait de <strong>balises</strong> : des mots entre chevrons, comme <code>&lt;header&gt;</code> (l'en-tête) ou <code>&lt;div&gt;</code> (une boîte), qui ouvrent et ferment chaque élément de la page. Le site est une <strong>application d'une seule page</strong> : le navigateur charge <code>index.html</code> une fois, puis le JavaScript remplace des morceaux de la page au lieu de charger une nouvelle page à chaque clic. Le fichier contient :</p>
 <ul>
   <li>l'<strong>en-tête</strong> (<code>&lt;header&gt;</code>) : logo, boutons de section, recherche, bouton de thème, voyant Discord, zone de connexion ;</li>
   <li>le <strong>panneau de recherche</strong> (champ « Carte et numéro », filtres repliables, bouton Analyser) ;</li>
@@ -33,7 +34,7 @@ COURS.chapitre({
 &lt;script src="js/accueil.js?v=4"&gt;&lt;/script&gt;
 &lt;script src="js/rapports.js?v=1"&gt;&lt;/script&gt;
 &lt;script src="js/nav.js?v=8"&gt;&lt;/script&gt;</code></pre>
-<p>L'ordre compte : <code>common.js</code> vient en premier car il définit les outils partagés ; <code>nav.js</code> vient en dernier car il « enveloppe » les fonctions des autres fichiers. Tous ces scripts partagent le même espace de noms : une fonction déclarée dans <code>common.js</code> (par exemple <code>escHtml</code>) est utilisable partout.</p>
+<p>L'ordre compte : <code>common.js</code> vient en premier car il définit les outils partagés ; <code>nav.js</code> vient en dernier car il « enveloppe » les fonctions des autres fichiers. Tous ces scripts partagent le même espace de noms (ils voient tous les mêmes noms, comme des pièces sans cloisons) : une fonction déclarée dans <code>common.js</code> (par exemple <code>escHtml</code>) est utilisable partout. Le <code>?v=45</code> à la fin de chaque adresse est expliqué plus bas, dans la partie sur le cache.</p>
 <div class="note">Le <code>&lt;head&gt;</code> contient aussi <code>&lt;meta name="robots" content="noindex, nofollow"&gt;</code> (le site ne doit pas apparaître dans Google), un <code>manifest.webmanifest</code> et des icônes : depuis le 5 décembre 2026, le site peut être « installé » sur l'écran d'accueil du téléphone comme une appli. Il n'y a volontairement pas de mise en cache hors ligne : les prix affichés viennent toujours du serveur.</div>
 
 <h2>Sections et onglets</h2>
@@ -46,7 +47,7 @@ COURS.chapitre({
 <tr><td>Mes cartes (<code>collection</code>)</td><td>Objectifs, Mon stock, Mes ventes</td></tr>
 <tr><td>Réglages (<code>reglages</code>)</td><td>Santé des tâches, Serveur, Comptes, Discord</td></tr>
 </table>
-<p>Le mécanisme est simple : la section active est écrite sur la balise <code>&lt;body&gt;</code>, et le CSS n'affiche que les onglets de cette section.</p>
+<p>Le mécanisme est simple : la section active est écrite sur la balise <code>&lt;body&gt;</code> (la balise qui contient toute la page visible), et le CSS n'affiche que les onglets de cette section. Le <code>localStorage</code> qui apparaît dans le code est la petite mémoire du navigateur, expliquée plus bas.</p>
 <pre data-source="public/js/nav.js (applySectionUI)"><code>function applySectionUI(sec) {
   document.body.dataset.sec = sec;                      // &lt;body data-sec="veille"&gt;
   if (NAV_SECTIONS.includes(sec) &amp;&amp; sec !== 'reglages') { try { localStorage.setItem('pb-section', sec); } catch {} }
@@ -55,7 +56,7 @@ COURS.chapitre({
 <p>Les noms internes <code>prix</code> et <code>collection</code> sont restés (alors que les boutons affichent « Cartes » et « Mes cartes ») pour ne pas casser le CSS et les préférences déjà enregistrées.</p>
 
 <h3>Changer d'onglet</h3>
-<p>Un onglet est un bouton <code>.tab-btn</code> et un panneau <code>.tab-pane</code>. La fonction <code>switchTab</code> retire la classe <code>active</code> partout, puis la pose sur l'onglet voulu :</p>
+<p>Un onglet est un bouton <code>.tab-btn</code> et un panneau <code>.tab-pane</code> (le point devant le nom désigne une <strong>classe</strong> : une étiquette posée sur des éléments HTML pour les retrouver et les styler en groupe). La fonction <code>switchTab</code> retire la classe <code>active</code> partout, puis la pose sur l'onglet voulu :</p>
 <pre data-source="public/js/common.js (switchTab)"><code>function switchTab(id, btn) {
   document.querySelectorAll('.tab-pane').forEach(p =&gt; p.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(b =&gt; b.classList.remove('active'));
@@ -106,6 +107,7 @@ COURS.chapitre({
 <ul>
   <li><code>credentials: 'include'</code> : envoie le cookie de connexion avec la demande (sans lui, le serveur répondrait « Non connecté », chapitre 6).</li>
   <li><code>innerHTML</code> : remplace le contenu d'un élément par du HTML construit en texte.</li>
+  <li><code>d.success</code> : la réponse du serveur contient un champ <code>success</code> (« réussite ») qui vaut vrai ou faux ; <code>!d.success</code> se lit « si ce n'est pas une réussite ».</li>
   <li>La constante <code>API</code> de <code>common.js</code> vaut <code>window.location.origin</code> : l'adresse du site lui-même, qu'on soit sur <code>pokebot.local:3333</code> ou sur l'adresse publique.</li>
 </ul>
 
@@ -114,13 +116,13 @@ COURS.chapitre({
 <pre data-source="public/js/common.js (escHtml)"><code>function escHtml(str) {
   return String(str||'').replace(/&amp;/g,'&amp;amp;').replace(/&lt;/g,'&amp;lt;').replace(/&gt;/g,'&amp;gt;').replace(/"/g,'&amp;quot;').replace(/'/g,'&amp;#039;');
 }</code></pre>
-<p>Il remplace les caractères spéciaux du HTML par leur version « texte » : <code>&lt;</code> devient <code>&amp;lt;</code>, qui s'affiche comme un simple chevron. On reparle de cette attaque (le <strong>XSS</strong>) au chapitre 6.</p>
+<p>Il remplace les caractères spéciaux du HTML par leur version « texte » : <code>&lt;</code> devient <code>&amp;lt;</code>, qui s'affiche comme un simple chevron. On reparle de cette attaque (le <strong>XSS</strong>) au <a href="#/securite">chapitre 6</a>. (Dans le code ci-dessus, <code>.replace(/&amp;/g, …)</code> veut dire « remplace partout le caractère &amp; par… » : la partie entre barres obliques est une <em>expression régulière</em>, un motif de recherche dans un texte.)</p>
 
 <h3>localStorage : la petite mémoire du navigateur</h3>
 <p>Certaines préférences restent dans ton navigateur, pas sur le serveur : le thème (<code>pb-theme</code>), la dernière section (<code>pb-section</code>), la dernière carte tapée, les filtres. C'est le <strong>localStorage</strong>, une petite mémoire propre à chaque navigateur et à chaque site. C'est pourquoi ton téléphone et ton PC peuvent avoir des thèmes différents.</p>
 
 <h2>Le CSS : variables et thèmes clair/sombre</h2>
-<p>Le style vient de <code>css/app.css</code>, plus <code>mobile.css</code> pour les petits écrans. Les couleurs ne sont pas écrites partout en dur : elles sont rangées dans des <strong>variables CSS</strong> (les noms qui commencent par <code>--</code>), avec un jeu de valeurs par thème :</p>
+<p>Le style vient de <code>css/app.css</code>, plus <code>mobile.css</code> pour les petits écrans. Les couleurs ne sont pas écrites partout en dur : elles sont rangées dans des <strong>variables CSS</strong> (des noms qui remplacent une valeur ; les codes comme <code>#2563EB</code> sont des couleurs écrites en hexadécimal, ici un bleu) (les noms qui commencent par <code>--</code>), avec un jeu de valeurs par thème :</p>
 <pre data-source="public/css/app.css (refonte visuelle B, 19 oct. 2026)"><code>html.light {
   --bg:#F6F6F7; --surface:#FFFFFF; --t1:#18181B; …
   --fire:#2563EB;   /* accent bleu */
@@ -142,7 +144,7 @@ html.dark {
 
 <h2>Quand une modification n'apparaît pas : le cache</h2>
 <p>Le navigateur et Cloudflare gardent des copies des fichiers pour aller plus vite : c'est le <strong>cache</strong>. Problème classique : on modifie <code>common.js</code>, mais le navigateur continue d'utiliser l'ancienne copie.</p>
-<p>La solution du projet : les adresses des scripts portent un <code>?v=…</code>. Depuis le 9 décembre 2026, le serveur remplace automatiquement ce numéro par une <strong>empreinte</strong> du contenu du fichier au moment d'envoyer <code>index.html</code> :</p>
+<p>La solution du projet : les adresses des scripts portent un <code>?v=…</code>. Depuis le 9 décembre 2026, le serveur remplace automatiquement ce numéro par une <strong>empreinte</strong> du contenu du fichier au moment d'envoyer <code>index.html</code>. Une empreinte (ou <em>hash</em>) est un court code calculé à partir du contenu : le moindre changement dans le fichier donne une empreinte complètement différente, comme une empreinte digitale. (Le code qui suit est avancé : retiens seulement l'idée.)</p>
 <pre data-source="server.js (versionedIndexHtml)"><code>// index.html avec chaque src="x?v=…" / href="x?v=…" local remplacé par l'empreinte de x
 function versionedIndexHtml(file) {
   …

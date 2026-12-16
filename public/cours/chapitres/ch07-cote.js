@@ -6,6 +6,18 @@ COURS.chapitre({
   duree: "50 min",
   html: `
 <p class="chapo">La cote est le cœur de PokéBot : « combien vaut cette carte, aujourd'hui, en français ? ». Ce chapitre suit le calcul pas à pas, avec le vrai code de <code>cote.js</code>, jusqu'au verdict « bonne affaire / prix juste / trop cher ».</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : la cote est le <strong>prix du milieu</strong> (la médiane) des ventes récentes de la carte, après avoir retiré ce qui n'est pas comparable (autre carte, autre langue, lot, prix aberrant). PokéBot regarde d'abord les 3 derniers jours, et élargit la période (7, 14, 30, 90 jours) tant qu'il n'y a pas assez de ventes. Les blocs de code montrent comment, mais les exemples chiffrés suffisent à comprendre.</div>
+<h2>Le vocabulaire des cartes</h2>
+<p>Quelques mots du monde des cartes reviennent dans tout le chapitre :</p>
+<table>
+<tr><th>Mot</th><th>Sens</th></tr>
+<tr><td><strong>Variante</strong></td><td>Une version d'impression de la même carte. <em>Normale</em> ; <em>Reverse</em> (le fond de la carte brille, pas l'illustration) ; <em>Reverse Poké Ball / Master Ball</em> (motif de Poké Ball en reflet) ; <em>Holo</em> (l'illustration brille) ; <em>Holo Cosmos</em> (reflet à motif d'étoiles) ; <em>Tampon / promo</em> (carte marquée d'un logo, distribuée lors d'un événement) ; <em>1re édition</em> (premier tirage, marqué d'un logo).</td></tr>
+<tr><td><strong>État</strong></td><td>L'usure de la carte : <em>Mint</em> (parfaite), <em>Near Mint</em> (quasi parfaite), <em>Excellent</em>, puis <em>Very Good</em>, <em>Good</em>, <em>Poor</em> (de plus en plus abîmée).</td></tr>
+<tr><td><strong>Gradée</strong></td><td>Carte envoyée à un organisme de notation (<strong>PSA</strong>, <strong>BGS</strong>, <strong>CGC</strong>, Collect Aura…) qui lui donne une note sur 10 puis la scelle dans une coque en plastique. Une « PSA 10 » vaut souvent plusieurs fois la carte brute.</td></tr>
+<tr><td><strong>Raw</strong></td><td>« Brute » en anglais : une carte <em>non</em> gradée.</td></tr>
+<tr><td><strong>Lot</strong></td><td>Une annonce qui vend plusieurs cartes ensemble : son prix ne dit rien du prix d'une seule carte.</td></tr>
+<tr><td><strong>Réimpression</strong></td><td>Une ancienne carte réimprimée plus tard (Collection Classique, 25 ans, 30 ans…), souvent avec le même numéro.</td></tr>
+</table>
 
 <h2>Le principe</h2>
 <p>PokéBot n'invente aucun prix et n'en recopie aucun d'un autre site de cotes. Il part des <strong>ventes réelles</strong> qu'il a enregistrées lui-même (table <code>sold_items</code>, chapitre 4) et en tire un prix typique. Tout le calcul est dans un fichier court, <code>cote.js</code> (~440 lignes), qui ne fait <em>aucun appel réseau</em> : on lui donne une liste de ventes, il rend des chiffres. C'est ce qui le rend facile à tester et à comprendre.</p>
@@ -17,7 +29,7 @@ COURS.chapitre({
   <div class="box">4. Prix vendeur</div><span class="arrow">→</span>
   <div class="box">5. Médiane robuste<small>période adaptative</small></div>
 </div>
-<p>Ces règles viennent des <strong>décisions fixes</strong> de l'utilisateur (fichier <code>CLAUDE.md</code>) : elles ne se changent pas sans son accord.</p>
+<p>Ces règles viennent des <strong>décisions fixes</strong> de l'utilisateur, écrites dans le fichier de consignes <code>CLAUDE.md</code> (<a href="#/bienvenue">chapitre 0</a>) : elles ne se changent pas sans son accord.</p>
 
 <h2>Étape 1 : retrouver les ventes de la bonne carte</h2>
 <p>Une vente est rangée sous le nom et le numéro de la recherche qui l'a trouvée, avec des écritures variables (« latias &amp; latios gx » / « Latias et Latios GX », « tg20 » / « TG20/195 »). La fonction <code>sameCard</code> décide si une vente concerne la carte demandée :</p>
@@ -30,7 +42,7 @@ COURS.chapitre({
 <h3>Réimpressions et langue (côté server.js)</h3>
 <p>Avant d'appeler <code>cote.js</code>, <code>server.js</code> fait deux tris supplémentaires (fonction <code>coteRowsFor</code>) :</p>
 <ul>
-  <li><strong>Réimpressions</strong> : les cartes « Collection Classique » (25 ans, 30 ans, Célébrations) portent le numéro de la carte d'origine. La table <code>reprints.json</code> relie chaque réimpression à son original ; une vente va à la réimpression seulement si son titre contient le numéro d'origine, le nom ET un mot comme « 30 ans » ou « classic ». Les cas douteux sont ignorés.</li>
+  <li><strong>Réimpressions</strong> : les cartes « Collection Classique » (25 ans, 30 ans, Célébrations) portent le numéro de la carte d'origine. Le fichier <code>reprints.json</code> relie chaque réimpression à son original ; une vente va à la réimpression seulement si son titre contient le numéro d'origine, le nom ET un mot comme « 30 ans » ou « classic ». Les cas douteux sont ignorés.</li>
   <li><strong>Langue</strong> : français uniquement, <em>sauf</em> si la carte n'a jamais existé en français (d'après TCGdex), auquel cas toutes les langues sont prises. Le filtre <code>filterByLang</code> lit les mots du titre (« FR », « français », « japonaise »…).</li>
 </ul>
 
@@ -39,7 +51,7 @@ COURS.chapitre({
 const FAKE_RE = /\\b(proxy|fake|custom|r[ée]plique|replica|fan\\s?art|orica|contrefa[cç]on)\\b/i;
 …
 const isUsableSale = title =&gt; !LOT_RE.test(title || '') &amp;&amp; !FAKE_RE.test(title || '') &amp;&amp; !PLUS_LOT_RE.test(title || '');</code></pre>
-<p>Ces <strong>expressions régulières</strong> (des motifs de recherche dans un texte) écartent les lots (« lot de 10 », « x3 »), les fausses cartes (« proxy », « custom ») et les ventes de plusieurs cartes reliées par « + ». Une vente <em>incluse à la main</em> par l'admin (<code>manual = 1</code>) est gardée même si son titre ressemble à un lot : la décision humaine l'emporte sur les contrôles automatiques.</p>
+<p>Ces <strong>expressions régulières</strong> (des motifs de recherche dans un texte : par exemple <code>lots?</code> veut dire « lot ou lots », et <code>[2-9]</code> « un chiffre de 2 à 9 ») écartent les lots (« lot de 10 », « x3 »), les fausses cartes (« proxy », « custom ») et les ventes de plusieurs cartes reliées par « + ». Une vente <em>incluse à la main</em> par l'admin (<code>manual = 1</code>) est gardée même si son titre ressemble à un lot : la décision humaine l'emporte sur les contrôles automatiques.</p>
 <p>Autre garde-fou : une même annonce à plusieurs exemplaires compte pour au plus <strong>2 ventes</strong> (<code>MAX_SALES_PER_LISTING</code>), pour qu'un gros vendeur ne fasse pas la cote à lui seul.</p>
 
 <h2>Étape 3 : ranger dans le bon segment</h2>
@@ -84,7 +96,7 @@ function sellerPrice(price, source) {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }</code></pre>
 <h3>Écarter les prix aberrants</h3>
-<p>Avant de calculer, on retire les prix trop éloignés, par une méthode appelée MAD (écart absolu médian) :</p>
+<p>Avant de calculer, on retire les prix trop éloignés, par une méthode appelée MAD (<em>Median Absolute Deviation</em>, « écart absolu médian ») : elle mesure de combien les prix s'écartent « en général » de la médiane, puis écarte ceux qui s'en éloignent beaucoup plus que les autres. Le nombre 1,4826 est une constante statistique classique qui rend cette mesure comparable à l'écart-type habituel ; pas besoin de la retenir.</p>
 <pre data-source="cote.js (trimOutliers)"><code>function trimOutliers(prices) {
   if (prices.length &lt; 5) return { kept: prices, removed: 0 };
   const med = median(prices);
@@ -127,7 +139,7 @@ function estimateFor(sales, now, upTo = Infinity) {
 <h2>Étape 7 : confiance, tendance, peu fiable</h2>
 <ul>
   <li><strong>Cote peu fiable</strong> : moins de 5 ventes retenues (<code>reliable: false</code>). Le prix s'affiche mais avec cette mise en garde, et aucun verdict n'est donné.</li>
-  <li><strong>Indice de confiance</strong> (<code>confidenceOf</code>) : <em>haute</em> si au moins 10 ventes, prix resserrés (écart interquartile ≤ 25 % de la médiane) et période ≤ 30 jours ; <em>moyenne</em> si au moins 5 ventes et écart ≤ 40 % ; sinon <em>faible</em>.</li>
+  <li><strong>Indice de confiance</strong> (<code>confidenceOf</code>) : <em>haute</em> si au moins 10 ventes, prix resserrés (écart interquartile ≤ 25 % de la médiane ; l'<em>écart interquartile</em> est la largeur de la fourchette qui contient la moitié centrale des prix, une fois retirés le quart le moins cher et le quart le plus cher) et période ≤ 30 jours ; <em>moyenne</em> si au moins 5 ventes et écart ≤ 40 % ; sinon <em>faible</em>.</li>
   <li><strong>Tendance</strong> (<code>trend</code>) : variation de la médiane des 7 (ou 30) derniers jours par rapport aux 7 (ou 30) jours d'avant, en pourcentage ; vide s'il y a moins de 2 ventes dans l'une des deux périodes.</li>
   <li><strong>Min / médiane / max sur 90 jours</strong> : affichés à côté de l'estimation, avec l'origine des ventes (eBay, Vinted, relevés du Pi).</li>
 </ul>
@@ -156,11 +168,11 @@ return { …, verdict: 'fair', label: 'Prix juste', emoji: '🟡' };</code></pre
 
 <h2>Quand il n'y a (presque) pas de ventes</h2>
 <h3>Le prix « indicatif »</h3>
-<p>Une carte sans cote fiable n'est pas pour autant sans prix. PokéBot suit plus de 260 000 annonces eBay en ligne. Pour chaque carte, il prend la <strong>médiane des prix demandés</strong> (au moins 3 annonces, en écartant gradées, lots et accessoires) et la multiplie par un <strong>coefficient</strong> : les prix demandés sont en général plus hauts que les prix de vente. Ce coefficient (~0,5 selon les mesures du 22 novembre 2026) est <em>appris chaque nuit</em> sur les ventes eBay des 90 derniers jours, par tranche de prix (bornes 1, 2, 5, 10, 20, 50, 100 €), avec 0,7 par défaut tant qu'il n'y a pas assez de ventes (<code>refreshAskStats</code>, <code>indicativeFor</code>).</p>
+<p>Une carte sans cote fiable n'est pas pour autant sans prix. PokéBot garde en mémoire des centaines de milliers d'annonces eBay (<a href="#/taches">chapitre 10</a>). Pour chaque carte, il prend la <strong>médiane des prix demandés</strong> (au moins 3 annonces, en écartant gradées, lots et accessoires) et la multiplie par un <strong>coefficient</strong> : les prix demandés sont en général plus hauts que les prix de vente. Ce coefficient (~0,5 selon les mesures du 22 novembre 2026) est <em>appris chaque nuit</em> sur les ventes eBay des 90 derniers jours, par tranche de prix (bornes 1, 2, 5, 10, 20, 50, 100 €), avec 0,7 par défaut tant qu'il n'y a pas assez de ventes (<code>refreshAskStats</code>, <code>indicativeFor</code>).</p>
 <p>C'est un ordre de grandeur, pas une cote : à l'écran il est affiché à part (« indicatif »), jamais à la place d'une cote fondée sur des ventes. L'erreur médiane mesurée est de l'ordre de 49 % (contre 25 à 31 % pour une cote sur au moins 5 ventes).</p>
 <h3>Le garde-fou « cote à vérifier »</h3>
 <p>Une cote faite sur 1 ou 2 ventes peut venir d'une vente d'une autre carte. Si elle est plus de 3 fois au-dessus ou en dessous du prix des annonces en ligne (au moins 5 annonces), <code>coteDoubt</code> la marque <strong>« à vérifier »</strong> : la cote n'est pas modifiée, mais l'ordre de grandeur des annonces la remplace pour les tris, le calculateur de lot et les totaux (onglet « Cotes à vérifier », <code>verif.js</code>).</p>
-<div class="attention">Décision fixe : <strong>pas de fallback CardMarket</strong> dans la cote. Les prix CardMarket (republiés par TCGdex) sont affichés en comparaison seulement, jamais mélangés au calcul.</div>
+<div class="attention">Décision fixe : <strong>pas de fallback CardMarket</strong> dans la cote (un <em>fallback</em> est une solution de repli : ici, prendre le prix CardMarket quand il n'y a pas assez de ventes). Les prix CardMarket (republiés par TCGdex) sont affichés en comparaison seulement, jamais mélangés au calcul.</div>
 
 <h2>Calculé d'avance : card_cotes</h2>
 <p>Calculer la cote de chaque carte à la demande serait trop lent sur le Pi. Le même calcul tourne donc <strong>d'avance</strong> (chapitre 4) :</p>
@@ -177,7 +189,7 @@ return { …, verdict: 'fair', label: 'Prix juste', emoji: '🟡' };</code></pre
   const est = estimateFor(sorted, t, t);
   if (est) points.push({ at: t, median: est.median, count: est.count, days: est.days });
 }</code></pre>
-<p>Le dessin lui-même est fait dans le navigateur en SVG (<code>coteChartHtml</code>, <code>buildCoteChartSvg</code> dans <code>common.js</code>).</p>
+<p>Le dessin lui-même est fait dans le navigateur en SVG (un format d'image décrit par des formes : traits, points, courbes) (<code>coteChartHtml</code>, <code>buildCoteChartSvg</code> dans <code>common.js</code>).</p>
 
 <h2>Comment vérifier une cote douteuse</h2>
 <ol>
@@ -186,7 +198,7 @@ return { …, verdict: 'fair', label: 'Prix juste', emoji: '🟡' };</code></pre
   <li>Regarde la période (<code>days</code>) et le nombre de ventes : peu de ventes = cote fragile.</li>
   <li>Si la cote est « à vérifier », compare avec le prix indicatif des annonces.</li>
 </ol>
-<div class="astuce">Pour tester <code>cote.js</code> seul, il n'y a rien à lancer côté serveur : <code>node -e "const c = require('./cote'); …"</code> avec une liste de ventes factices suffit (c'est ainsi qu'a été vérifié l'exemple de ce chapitre).</div>
+<div class="astuce">(Pour aller plus loin.) Pour tester <code>cote.js</code> seul, il n'y a rien à lancer côté serveur : <code>node -e "const c = require('./cote'); …"</code> avec une liste de ventes factices suffit (c'est ainsi qu'a été vérifié l'exemple de ce chapitre).</div>
 
 <details class="quiz"><summary>Question : pourquoi 3 jours exigent-ils 8 ventes alors que les autres périodes n'en exigent que 5 ?</summary>
 <p>Parce qu'une médiane sur 5 ventes en 3 jours est instable (deux ventes lointaines suffisent à la déplacer). Avec 8, la période la plus courte reste utilisée pour les cartes qui se vendent beaucoup, sans sacrifier la stabilité.</p></details>

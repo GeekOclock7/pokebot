@@ -6,12 +6,13 @@ COURS.chapitre({
   duree: "40 min",
   html: `
 <p class="chapo">PokéBot est joignable depuis Internet. Ce chapitre explique comment le site sait qui tu es, pourquoi un inconnu ne peut rien lire ni lancer, et quelles protections s'empilent les unes sur les autres. Aucun secret n'est cité ici : on dit seulement <em>où</em> ils se trouvent.</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) ton mot de passe n'est jamais stocké tel quel, seulement une version « brouillée » impossible à inverser ; (2) une fois connecté, ton navigateur garde un <strong>cookie</strong>, un ticket qui prouve au serveur que c'est toi ; (3) presque toutes les pages de données exigent d'être connecté en administrateur ; (4) les secrets (mots de passe, clés) vivent dans le fichier <code>.env</code>, jamais dans le code. Le reste du chapitre détaille les protections une par une.</div>
 
 <h2>Le problème : un site public, des données privées</h2>
 <p>Le site est accessible par une adresse publique (via le tunnel Cloudflare, chapitre 14). N'importe qui peut donc taper cette adresse. Or PokéBot contient ton stock, tes achats, tes alertes, et il utilise <em>ton</em> quota eBay et <em>ton</em> bot Discord. Il faut donc :</p>
 <ol>
-  <li>vérifier <strong>qui</strong> demande (authentification) ;</li>
-  <li>vérifier ce qu'il a <strong>le droit</strong> de faire (autorisation) ;</li>
+  <li>vérifier <strong>qui</strong> demande (<em>authentification</em> : prouver son identité, comme montrer sa carte d'identité) ;</li>
+  <li>vérifier ce qu'il a <strong>le droit</strong> de faire (<em>autorisation</em> : avoir le bon badge pour entrer dans telle pièce) ;</li>
   <li>ralentir ceux qui essaient de deviner un mot de passe ;</li>
   <li>limiter les dégâts si quelque chose passe à travers.</li>
 </ol>
@@ -25,10 +26,10 @@ COURS.chapitre({
     …
   }
 });</code></pre>
-<p>Pour vérifier une connexion, on ne « déchiffre » rien : on hache le mot de passe saisi et on compare le résultat avec celui de la base (<code>bcrypt.compare</code>). Le <code>10</code> est le « coût » : bcrypt est volontairement <em>lent</em>, pour que tester des millions de mots de passe soit très long pour un pirate.</p>
+<p>Pour vérifier une connexion, on ne « déchiffre » rien : on hache le mot de passe saisi et on compare le résultat avec celui de la base (<code>bcrypt.compare</code>). Exemple d'image : c'est comme passer un fruit au mixeur, on obtient toujours le même jus avec le même fruit, mais on ne peut pas reconstituer le fruit à partir du jus. Le <code>10</code> est le « coût » : bcrypt est volontairement <em>lent</em>, pour que tester des millions de mots de passe soit très long pour un pirate.</p>
 <div class="securite">Si quelqu'un volait <code>prices.db</code>, il n'obtiendrait que des hachages, pas les mots de passe. Mais attention : la base ne doit jamais quitter tes machines (elle est dans <code>.gitignore</code>).</div>
 <p>L'identifiant et le mot de passe du <strong>premier</strong> compte admin viennent du fichier <code>.env</code> (<code>ADMIN_USERNAME</code>, <code>ADMIN_PASSWORD</code>). Le compte est créé une seule fois, au premier démarrage, si aucun admin n'existe. Changer ensuite <code>ADMIN_PASSWORD</code> dans <code>.env</code> ne change donc <em>pas</em> le mot de passe déjà enregistré dans la base.</p>
-<div class="attention">En production (<code>NODE_ENV=production</code>), le serveur refuse de démarrer sans <code>SESSION_SECRET</code> ni <code>ADMIN_PASSWORD</code> : mieux vaut un site arrêté qu'un site avec un secret par défaut devinable. En développement, il génère des valeurs aléatoires.</div>
+<div class="attention">En production (le vrai site, réglage <code>NODE_ENV=production</code>), le serveur refuse de démarrer sans <code>SESSION_SECRET</code> ni <code>ADMIN_PASSWORD</code> : mieux vaut un site arrêté qu'un site avec un secret par défaut devinable. En développement, il génère des valeurs aléatoires.</div>
 
 <h2>La session : rester connecté sans retaper son mot de passe</h2>
 <p>HTTP n'a pas de mémoire : chaque demande est indépendante (chapitre 1). Pour « rester connecté », le serveur utilise une <strong>session</strong> :</p>
@@ -57,7 +58,7 @@ COURS.chapitre({
 <div class="note">Le secret de session est la raison pour laquelle <code>SESSION_SECRET</code> doit rester stable : s'il change, tous les cookies existants deviennent invalides et tout le monde est déconnecté.</div>
 
 <h3>Une session plus économe pour la carte SD</h3>
-<p>Chaque appel <code>/api</code> relisait la session dans <code>sessions.db</code> et réécrivait sa date d'expiration, avec une synchronisation disque à chaque fois. Depuis le 7 décembre 2026, une classe maison (<code>PokebotSessionStore</code>) garde les sessions 5 minutes en mémoire (100 au plus) et ne réécrit l'expiration qu'<em>une fois par heure</em> et par session. La durée de 30 jours ne change pas.</p>
+<p>Chaque appel <code>/api</code> relisait la session dans <code>sessions.db</code> et réécrivait sa date d'expiration, avec une synchronisation disque à chaque fois. Depuis le 7 décembre 2026, un morceau de code maison (la « classe » <code>PokebotSessionStore</code>, c'est-à-dire un modèle d'objet JavaScript) garde les sessions 5 minutes en mémoire (100 au plus) et ne réécrit l'expiration qu'<em>une fois par heure</em> et par session. La durée de 30 jours ne change pas.</p>
 
 <h3>Une nouvelle session à chaque connexion</h3>
 <pre data-source="server.js (connexion)"><code>await regenerateSession(req);       // nouvel identifiant de session
@@ -98,7 +99,7 @@ if (!ALLOW_REGISTER) return res.status(403).json({ success: false, error: 'Inscr
 <p>L'admin peut « se mettre à la place » d'un autre compte sans mot de passe (<code>/api/auth/switch</code>) ; la session garde alors <code>adminId</code> pour pouvoir revenir (<code>/api/auth/switch-back</code>). Il existe aussi des <strong>jetons de comptes liés</strong> (table <code>account_tokens</code>) : après avoir saisi une fois le mot de passe d'un autre compte, un jeton aléatoire valable 90 jours permet de basculer sans le retaper. <code>/api/auth/revoke-tokens</code> les annule tous (appareil perdu ou partagé). Les jetons expirés sont supprimés toutes les heures.</p>
 
 <h2>Freiner les devineurs de mot de passe</h2>
-<p>Une attaque par <strong>force brute</strong> consiste à essayer des milliers de mots de passe. PokéBot empile trois freins :</p>
+<p>Une attaque par <strong>force brute</strong> consiste à essayer des milliers de mots de passe, un par un, en espérant tomber sur le bon. PokéBot empile trois freins :</p>
 <table>
 <tr><th>Frein</th><th>Règle</th><th>Où</th></tr>
 <tr><td>Limite globale par adresse</td><td>600 requêtes/min pour tout le site ; sur <code>/api</code> : 240/min si connecté, 40/min sinon.</td><td><code>hitLimit</code></td></tr>
@@ -137,7 +138,7 @@ if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');<
 </table>
 
 <h3>La Content-Security-Policy (CSP)</h3>
-<p>C'est la plus puissante : une liste blanche de ce que la page a le droit de charger.</p>
+<p>C'est la plus puissante : une <strong>liste blanche</strong> (la liste de ce qui est autorisé, tout le reste étant interdit) de ce que la page a le droit de charger. <code>'self'</code> veut dire « le site lui-même ».</p>
 <pre data-source="server.js (CSP_HEADER)"><code>"default-src 'self'",
 "script-src 'self' 'unsafe-inline'",
 "font-src 'self' data:",
@@ -145,7 +146,7 @@ if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');<
 "connect-src 'self' https://api.tcgdex.net",
 "object-src 'none'",
 "frame-ancestors 'none'",</code></pre>
-<p>Lecture : les scripts viennent uniquement du site lui-même, les appels réseau vont seulement vers le site et vers TCGdex, aucun plugin, aucun cadre. Si un pirate arrivait à glisser un <code>&lt;script src="https://autre-site…"&gt;</code> dans une page, le navigateur le refuserait.</p>
+<p>Lecture : les scripts viennent uniquement du site lui-même, les appels réseau vont seulement vers le site et vers TCGdex, aucun plugin (module ajouté au navigateur, comme l'ancien Flash), aucun cadre. Si un pirate arrivait à glisser un <code>&lt;script src="https://autre-site…"&gt;</code> dans une page, le navigateur le refuserait.</p>
 <div class="note"><code>'unsafe-inline'</code> reste autorisé pour les scripts, car le code de l'interface utilise des <code>onclick="…"</code> écrits directement dans le HTML (chapitre 5). C'est un compromis connu : la protection est bonne mais pas maximale.</div>
 
 <h2>Le XSS : le texte des autres est dangereux</h2>
@@ -171,7 +172,7 @@ if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');<
 <tr><td>Clé SSH vers le Pi</td><td>Dossier <code>.ssh</code> du PC.</td></tr>
 </table>
 <p>Le fichier <code>.gitignore</code> bloque <code>.env</code>, <code>*.db</code>, <code>ebay-cookies.json</code>, <code>config.json</code>, <code>tasks.json</code>, les sauvegardes et les journaux, justement pour qu'un <code>git add</code> distrait ne les envoie pas sur GitHub.</p>
-<div class="securite">Si un secret fuit (collé dans un message, commité par erreur), le supprimer du fichier ne suffit pas : il faut le <strong>changer</strong> chez le service concerné (régénérer le jeton Discord, la clé eBay, changer <code>SESSION_SECRET</code>…). Un secret publié une seule minute doit être considéré comme connu.</div>
+<div class="securite">Si un secret fuit (collé dans un message, envoyé sur GitHub par erreur dans un <em>commit</em>, <a href="#/deploiement">chapitre 16</a>), le supprimer du fichier ne suffit pas : il faut le <strong>changer</strong> chez le service concerné (régénérer le jeton Discord, la clé eBay, changer <code>SESSION_SECRET</code>…). Un secret publié une seule minute doit être considéré comme connu.</div>
 <div class="attention">D'anciennes archives du PC (<code>pokemon-bot-TOUT.zip</code>, <code>pokebot-pi.tar.gz</code>) contiennent un <code>.env</code> en clair. À ne jamais envoyer ni partager ; à supprimer quand elles ne servent plus.</div>
 
 <h2>Ce qui reste fragile (à savoir, pas à paniquer)</h2>
@@ -179,7 +180,7 @@ if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');<
   <li>Les compteurs de limites sont en mémoire : un redémarrage les remet à zéro.</li>
   <li><code>'unsafe-inline'</code> dans la CSP (voir plus haut).</li>
   <li>Le mot de passe minimal à la création d'un compte n'est que de 6 caractères : choisis un long mot de passe pour le compte admin.</li>
-  <li>Il n'y a pas de double authentification. La protection repose sur le mot de passe, les limites et le fait que les inscriptions sont fermées.</li>
+  <li>Il n'y a pas de double authentification (un code reçu par SMS ou par une application, en plus du mot de passe). La protection repose sur le mot de passe, les limites et le fait que les inscriptions sont fermées.</li>
 </ul>
 
 <details class="quiz"><summary>Question : pourquoi le message d'erreur est-il le même si le pseudo n'existe pas ou si le mot de passe est faux ?</summary>

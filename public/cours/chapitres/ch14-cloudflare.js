@@ -6,13 +6,14 @@ COURS.chapitre({
   duree: "35 min",
   html: `
 <p class="chapo">Ton site tourne sur une machine de ta maison, derrière ta box. Pourtant tu l'ouvres depuis ton téléphone en 4G. Ce chapitre explique le chemin parcouru par une demande, et le rôle de Cloudflare dans ce chemin.</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : ta box bloque toute connexion venue d'Internet. Pour contourner ce blocage sans danger, la machine du site ouvre elle-même un « tuyau » permanent vers <strong>Cloudflare</strong> (une entreprise qui gère des serveurs partout dans le monde). Les visiteurs tapent <code>pokebot.geekoclock.fr</code>, arrivent chez Cloudflare, qui fait passer leurs demandes dans ce tuyau. C'est le <strong>tunnel</strong>.</div>
 
 <h2>Le problème : une machine cachée derrière la box</h2>
 <p>Chez toi, la box reçoit une seule adresse IP publique, celle que voit Internet. Les appareils de la maison (PC, Pi, téléphone en Wi-Fi) ont des adresses <strong>privées</strong>, du type <code>192.168.1.x</code>, qui n'ont de sens qu'à l'intérieur. La box fait le tri : elle laisse <em>sortir</em> les demandes de la maison et ramène les réponses, mais elle <strong>refuse</strong> par défaut toute connexion qui arrive de l'extérieur.</p>
 <p>Il y a donc deux façons de rendre un site accessible :</p>
 <table>
 <tr><th>Méthode</th><th>Principe</th><th>Inconvénients</th></tr>
-<tr><td>Ouvrir un port (redirection)</td><td>On dit à la box : « tout ce qui arrive sur le port 443 va au Pi ».</td><td>Ton IP publique est exposée, le Pi reçoit directement les attaques, il faut gérer soi-même HTTPS et une IP qui peut changer.</td></tr>
+<tr><td>Ouvrir un port (redirection)</td><td>On dit à la box : « tout ce qui arrive sur le port 443 (le port standard du HTTPS) va au Pi ».</td><td>Ton IP publique est exposée, le Pi reçoit directement les attaques, il faut gérer soi-même HTTPS et une IP qui peut changer.</td></tr>
 <tr><td><strong>Un tunnel</strong> (choix de PokéBot)</td><td>Le Pi ouvre lui-même une connexion <em>sortante</em> vers Cloudflare et la garde ouverte. Les visiteurs arrivent chez Cloudflare, qui fait passer leurs demandes dans ce tuyau.</td><td>On dépend de Cloudflare.</td></tr>
 </table>
 <p>Comme la connexion part de la maison, la box la laisse passer sans aucun réglage : <strong>aucun port n'est ouvert</strong>.</p>
@@ -28,7 +29,7 @@ COURS.chapitre({
 <p>La réponse refait le chemin inverse. Pour <code>server.js</code>, toutes les demandes semblent venir de la machine elle-même (<code>localhost</code>) : il faut un réglage pour retrouver la vraie adresse du visiteur (voir plus bas).</p>
 
 <h3>Le DNS, l'annuaire d'Internet</h3>
-<p>Le <strong>DNS</strong> traduit un nom (<code>pokebot.geekoclock.fr</code>) en adresse. Le domaine <code>geekoclock.fr</code> a été confié à Cloudflare, qui gère donc son annuaire. Pour le tunnel, l'entrée est un <strong>CNAME</strong> (un alias) : « <code>pokebot</code> est un autre nom pour <code>&lt;identifiant-du-tunnel&gt;.cfargotunnel.com</code> », avec le « nuage orange » activé (le trafic passe par Cloudflare au lieu d'aller directement à une adresse).</p>
+<p>Le <strong>DNS</strong> traduit un nom (<code>pokebot.geekoclock.fr</code>) en adresse. Le domaine <code>geekoclock.fr</code> a été confié à Cloudflare, qui gère donc son annuaire. Pour le tunnel, l'entrée est un <strong>CNAME</strong> (un alias, comme un renvoi d'adresse postale) : « <code>pokebot</code> est un autre nom pour <code>&lt;identifiant-du-tunnel&gt;.cfargotunnel.com</code> », avec le « nuage orange » activé (le trafic passe par Cloudflare au lieu d'aller directement à une adresse).</p>
 <div class="note">Cloudflare crée ce CNAME tout seul quand on ajoute un <em>Public hostname</em> au tunnel. Si la route est modifiée après coup, il faut parfois l'ajouter à la main (c'est décrit dans <code>GUIDE-RASPBERRY.md</code>).</div>
 
 <h2>Le tunnel nommé et cloudflared</h2>
@@ -38,25 +39,25 @@ COURS.chapitre({
   <li>un <strong>jeton</strong> secret, donné à cloudflared à l'installation (<code>cloudflared service install &lt;jeton&gt;</code>) : c'est lui qui prouve que ta machine a le droit de servir ce tunnel ;</li>
   <li>une ou plusieurs <strong>routes</strong> (<em>Public hostname</em>) : sous-domaine <code>pokebot</code>, domaine <code>geekoclock.fr</code>, service <code>HTTP</code> → <code>localhost:3333</code>.</li>
 </ul>
-<p>On le gère dans le tableau de bord : <strong>dash.cloudflare.com &gt; Zero Trust &gt; Networks &gt; Tunnels</strong>. Chaque machine qui fait tourner cloudflared avec ce jeton y apparaît comme un <strong>connecteur</strong>, « Healthy » s'il est relié.</p>
+<p>On le gère dans le tableau de bord (le site d'administration de ton compte Cloudflare) : <strong>dash.cloudflare.com &gt; Zero Trust &gt; Networks &gt; Tunnels</strong>. Chaque machine qui fait tourner cloudflared avec ce jeton y apparaît comme un <strong>connecteur</strong>, « Healthy » s'il est relié.</p>
 <div class="securite">Le jeton du tunnel est un secret : qui l'a peut brancher sa propre machine sur ton adresse. Sur le Pi, il est dans la configuration système de cloudflared (<code>/etc/systemd/system/cloudflared.service</code>, ligne <code>--token</code>) ; dans le tableau de bord Cloudflare, il apparaît dans la commande d'installation. Ne le colle nulle part ailleurs que dans cette commande.</div>
 <div class="attention">Deux connecteurs actifs sur le même tunnel (Pi <em>et</em> PC), et Cloudflare répartit les visites entre les deux : chaque machine aurait sa propre base et son propre bot Discord. C'est pourquoi le script de migration arrête cloudflared sur le Pi avant que le PC ne prenne le relais.</div>
 
 <h2>Un peu d'histoire : trois façons d'être en ligne</h2>
 <table>
 <tr><th>Période</th><th>Méthode</th><th>Pourquoi on en a changé</th></tr>
-<tr><td>Octobre 2026 (arrivée sur le Pi)</td><td><strong>Tailscale Funnel</strong> (adresse en <code>.ts.net</code>)</td><td>Remplacé lors de l'audit sécurité de novembre par une adresse sur ton propre domaine. Plusieurs commentaires de <code>server.js</code> parlent encore de « l'adresse Tailscale ».</td></tr>
+<tr><td>Octobre 2026 (arrivée sur le Pi)</td><td><strong>Tailscale Funnel</strong> (un service concurrent qui faisait la même chose ; adresse en <code>.ts.net</code>)</td><td>Remplacé lors de l'audit sécurité de novembre par une adresse sur ton propre domaine. Plusieurs commentaires de <code>server.js</code> parlent encore de « l'adresse Tailscale ».</td></tr>
 <tr><td>Prévu par <code>install-pi.sh</code></td><td><strong>Lien rapide</strong> <code>trycloudflare.com</code> (service <code>pokebot-tunnel</code>)</td><td>Gratuit et sans compte, mais <strong>le lien change à chaque redémarrage</strong> : il fallait le retrouver avec <code>lien.sh</code>. Une « garde » (<code>garde-tunnel.sh</code>, toutes les 2 min) le relançait quand Cloudflare l'oubliait.</td></tr>
 <tr><td>Depuis le 10/11</td><td><strong>Tunnel nommé</strong> sur <code>pokebot.geekoclock.fr</code> (service <code>cloudflared</code>)</td><td>Adresse fixe, HTTPS fourni, pas de port ouvert. Funnel coupé, <code>pokebot-tunnel</code> désactivé.</td></tr>
 </table>
 <pre data-source="deploy/pokebot-tunnel.service (l'ancien lien rapide)"><code>ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --url http://localhost:3333 --logfile __APP_DIR__/tunnel.log</code></pre>
 
 <h2>HTTPS sans y penser</h2>
-<p><strong>HTTPS</strong> chiffre la conversation entre le navigateur et le serveur (le cadenas). Il faut pour cela un <strong>certificat</strong>. Avec le tunnel, c'est Cloudflare qui le fournit et le renouvelle : le navigateur parle en HTTPS à Cloudflare, puis le trafic voyage chiffré dans le tunnel jusqu'à cloudflared, qui le remet en simple HTTP à <code>localhost:3333</code> sur la même machine.</p>
+<p><strong>HTTPS</strong> chiffre la conversation entre le navigateur et le serveur (le cadenas). Il faut pour cela un <strong>certificat</strong> : une sorte de carte d'identité numérique du site, délivrée par un organisme reconnu, qui prouve au navigateur qu'il parle bien au vrai <code>pokebot.geekoclock.fr</code>. Avec le tunnel, c'est Cloudflare qui le fournit et le renouvelle : le navigateur parle en HTTPS à Cloudflare, puis le trafic voyage chiffré dans le tunnel jusqu'à cloudflared, qui le remet en simple HTTP à <code>localhost:3333</code> sur la même machine.</p>
 
 <h2>Ce que server.js doit savoir quand il est derrière Cloudflare</h2>
 <h3>trust proxy : retrouver le vrai visiteur</h3>
-<p>Un intermédiaire comme Cloudflare s'appelle un <strong>proxy</strong> (ou <em>reverse proxy</em>). Il ajoute à chaque demande un en-tête <code>X-Forwarded-For</code> avec l'adresse du vrai visiteur, et <code>X-Forwarded-Proto: https</code>. Express ne les croit que si on le lui dit :</p>
+<p>Un intermédiaire comme Cloudflare s'appelle un <strong>proxy</strong> (ou <em>reverse proxy</em>). Il ajoute à chaque demande un en-tête (une information annexe, <a href="#/bases">chapitre 1</a>) <code>X-Forwarded-For</code> avec l'adresse du vrai visiteur, et <code>X-Forwarded-Proto: https</code>. Express ne les croit que si on le lui dit :</p>
 <pre data-source="server.js"><code>// trust proxy seulement si on est derrière un vrai reverse proxy (ngrok, Cloudflare, etc.)
 // En dev local pur, désactiver pour éviter le spoofing de X-Forwarded-For
 const BEHIND_PROXY = process.env.BEHIND_PROXY === '1' || process.env.NODE_ENV === 'production';

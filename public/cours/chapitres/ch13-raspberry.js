@@ -6,21 +6,22 @@ COURS.chapitre({
   duree: "45 min",
   html: `
 <p class="chapo">Pendant deux mois, tout PokéBot a tourné sur un Raspberry Pi 3 posé chez toi. Après ce chapitre, tu sauras comment Linux le fait démarrer tout seul, comment le lire quand il va mal, et pourquoi on l'a quitté pour un PC portable.</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) le Pi est un petit ordinateur sous <strong>Linux</strong> qu'on pilote à distance avec des commandes tapées dans un terminal ; (2) <strong>systemd</strong> est le programme de Linux qui démarre PokéBot tout seul et le relance s'il plante ; (3) le Pi a fini par geler à cause de sa carte mémoire lente et de son alimentation fragile. Les tableaux de commandes servent de pense-bête : tu n'as pas à les retenir.</div>
 
 <h2>Un ordinateur de la taille d'une carte de crédit</h2>
 <p>Le <strong>Raspberry Pi 3</strong> est un vrai ordinateur, très petit et très économe : il consomme quelques watts, contre 30 à 60 pour un PC. Il a été choisi pour pouvoir rester allumé 24 h/24 sans laisser le PC tourner (le Suivi des prix de 8h passe ainsi tous les jours).</p>
 <table>
 <tr><th>Pièce</th><th>Sur le Pi de PokéBot</th><th>Ce que ça implique</th></tr>
 <tr><td>Mémoire vive (RAM)</td><td>1 Go</td><td>Node + Chromium doivent tenir dedans : tout est étalé, 2 onglets Chromium max.</td></tr>
-<tr><td>Processeur</td><td>4 cœurs ARM lents</td><td>Une Analyse prend plus de temps que sur le PC.</td></tr>
+<tr><td>Processeur</td><td>4 cœurs ARM lents (ARM est une famille de processeurs économes, celle des téléphones, différente de celle des PC)</td><td>Une Analyse prend plus de temps que sur le PC.</td></tr>
 <tr><td>Stockage</td><td>Carte microSD de 8 Go (~87 % pleine)</td><td>Lente, et fragile en cas de coupure de courant.</td></tr>
 <tr><td>Clé USB 4 Go</td><td>Montée sur <code>/mnt/pokebot-sauvegardes</code></td><td>Sauvegardes, et depuis le 13/12 la base elle-même.</td></tr>
 <tr><td>Alimentation</td><td>5 V, 2,5 A demandés</td><td>Trop faible = sous-tensions, gels, fichiers abîmés.</td></tr>
 </table>
-<p>Il n'a ni écran ni clavier : on le pilote à distance par <strong>SSH</strong> (voir <a href="#/bases">chapitre 1</a>), avec le nom d'hôte <code>pokebot.local</code>. Le code est rangé dans <code>~/pokemon-bot</code> (le <code>~</code> veut dire « mon dossier personnel »).</p>
+<p>Il n'a ni écran ni clavier : on le pilote à distance par <strong>SSH</strong> (voir <a href="#/bases">chapitre 1</a>), avec le nom d'hôte (le nom de la machine sur le réseau) <code>pokebot.local</code>. Le code est rangé dans <code>~/pokemon-bot</code> (le <code>~</code> veut dire « mon dossier personnel »).</p>
 
 <h2>Linux en dix minutes</h2>
-<p>Le Pi utilise <strong>Raspberry Pi OS Lite 64 bits</strong>, une variante de <strong>Debian</strong>, elle-même une distribution de <strong>Linux</strong>. « Lite » veut dire sans bureau graphique : seulement le terminal, ce qui économise la mémoire.</p>
+<p>Le Pi utilise <strong>Raspberry Pi OS Lite 64 bits</strong>, une variante de <strong>Debian</strong>, elle-même une distribution de <strong>Linux</strong> (une <em>distribution</em> est une version « prête à l'emploi » de Linux, avec ses programmes et ses réglages). « Lite » veut dire sans bureau graphique : seulement le terminal, ce qui économise la mémoire.</p>
 <h3>Les chemins</h3>
 <p>Sous Linux, il n'y a pas de lettres de lecteur (<code>C:</code>, <code>F:</code>). Tout part d'une seule racine <code>/</code>, et les séparateurs sont des <code>/</code> (pas des <code>\\</code> comme sous Windows). Les dossiers qui comptent pour PokéBot :</p>
 <table>
@@ -35,13 +36,13 @@ COURS.chapitre({
 <p>Un utilisateur normal ne peut pas modifier le système. <code>sudo</code> devant une commande la lance « en administrateur » après avoir demandé le mot de passe. Les scripts de <code>deploy/</code> l'utilisent pour installer des paquets ou des services.</p>
 <div class="note">Claude n'a jamais eu <code>sudo</code> sur le Pi : redémarrages, installations système et commandes <code>sudo</code> restaient à faire par toi. C'est une protection volontaire.</div>
 <h3>apt : le magasin de logiciels</h3>
-<p><code>apt</code> installe les programmes du système. Le début de <code>install-pi.sh</code> le montre :</p>
+<p><code>apt</code> installe les programmes du système, appelés <strong>paquets</strong>, depuis un catalogue en ligne (comme un magasin d'applications, mais en ligne de commande). Le début de <code>install-pi.sh</code> le montre :</p>
 <pre data-source="deploy/install-pi.sh"><code>sudo apt-get update
 sudo apt-get install -y chromium build-essential python3 curl ca-certificates</code></pre>
 <p>Chromium (le navigateur que pilote Puppeteer), les outils de compilation (pour les modules natifs comme <code>sqlite3</code>), puis Node.js 24 et <code>cloudflared</code> sont installés de la même façon.</p>
 
 <h2>systemd : le chef d'orchestre du démarrage</h2>
-<p>Quand Linux démarre, un programme appelé <strong>systemd</strong> lance tout le reste. On lui décrit chaque programme à faire tourner dans un petit fichier texte, un <strong>service</strong> (fichier <code>.service</code>). systemd le démarre au bon moment, le relance s'il plante et note tout ce qu'il écrit dans le journal.</p>
+<p>Quand Linux démarre, un programme appelé <strong>systemd</strong> lance tout le reste. Tu peux sauter le détail des lignes du fichier ci-dessous : l'important est le tableau qui le traduit. On lui décrit chaque programme à faire tourner dans un petit fichier texte, un <strong>service</strong> (fichier <code>.service</code>). systemd le démarre au bon moment, le relance s'il plante et note tout ce qu'il écrit dans le journal.</p>
 <p>Voici le service de PokéBot, tel qu'il est dans le dépôt :</p>
 <pre data-source="deploy/pokebot.service (raccourci)"><code>[Unit]
 Description=PokéBot (site + bot Discord)
@@ -69,7 +70,7 @@ WantedBy=multi-user.target</code></pre>
 <tr><td><code>__APP_USER__</code>, <code>__APP_DIR__</code></td><td>Des « trous » remplacés par ton utilisateur et ton dossier quand <code>install-pi.sh</code> copie le fichier dans <code>/etc/systemd/system/</code> (commande <code>sed</code>).</td></tr>
 <tr><td><code>ExecStart</code></td><td>La commande lancée : exactement <code>node server.js</code>.</td></tr>
 <tr><td><code>Restart=on-failure</code></td><td>Relancer si le programme s'arrête avec une erreur (code différent de 0).</td></tr>
-<tr><td><code>KillMode=mixed</code></td><td>À l'arrêt, prévenir d'abord Node seul (signal SIGTERM) pour qu'il ferme proprement Chromium et les bases (voir <a href="#/serveur">chapitre 3</a>).</td></tr>
+<tr><td><code>KillMode=mixed</code></td><td>À l'arrêt, prévenir d'abord Node seul (le signal SIGTERM, un message du système qui veut dire « merci de t'arrêter ») pour qu'il ferme proprement Chromium et les bases (voir <a href="#/serveur">chapitre 3</a>).</td></tr>
 <tr><td><code>NODE_OPTIONS=--max-old-space-size=384</code></td><td>Node ne garde pas plus de 384 Mo d'objets JavaScript.</td></tr>
 <tr><td><code>MemoryHigh</code> / <code>MemoryMax</code> / <code>MemorySwapMax</code></td><td>Plafonds pour Node + Chromium ensemble. Au-delà, c'est PokéBot qui redémarre au lieu de figer tout le Pi.</td></tr>
 <tr><td><code>WantedBy=multi-user.target</code></td><td>« Démarre-moi à chaque allumage normal du Pi ».</td></tr>
@@ -102,7 +103,7 @@ if (process.env.INVOCATION_ID || process.env.POKEBOT_SUPERVISE) {
 journalctl -u pokebot -n 50                   # les 50 dernières lignes
 journalctl -u pokebot --since "-2 h" | grep -E "Blocage|Error"
 journalctl -b -1 -n 30                        # la fin du démarrage PRÉCÉDENT (après un gel)</code></pre>
-<p>Le dernier est précieux : par défaut, Raspberry Pi OS garde le journal en mémoire seulement, donc il disparaît au redémarrage. <code>protections-pi.sh</code> le rend <strong>persistant</strong> (écrit dans <code>/var/log/journal</code>) pour pouvoir lire ce qui s'est passé juste avant un gel.</p>
+<p>(<code>|</code> envoie le résultat d'une commande à la suivante, et <code>grep</code> ne garde que les lignes qui contiennent un mot.) Le dernier est précieux : par défaut, Raspberry Pi OS garde le journal en mémoire seulement, donc il disparaît au redémarrage. <code>protections-pi.sh</code> le rend <strong>persistant</strong> (écrit dans <code>/var/log/journal</code>) pour pouvoir lire ce qui s'est passé juste avant un gel.</p>
 
 <h2>Les timers : des tâches à heure fixe</h2>
 <p>Un <strong>timer</strong> systemd est l'équivalent d'un réveil : il lance un service à une heure donnée. Le Pi en avait plusieurs :</p>
@@ -140,6 +141,7 @@ Persistent=false</code></pre>
 <p>Un câble trop long ou une alimentation trop faible font chuter la tension sous les 5 V quand le Pi travaille fort (Chromium, écriture). Le Pi le signale :</p>
 <pre data-source="Diagnostic de l'alimentation sur le Pi"><code>vcgencmd get_throttled              # throttled=0x0 = aucun souci depuis le démarrage
 journalctl -k | grep -i undervolt   # les alertes de sous-tension du noyau</code></pre>
+<p>Le <strong>noyau</strong> (<em>kernel</em>) est le cœur de Linux, la partie qui parle directement au matériel.</p>
 <p><code>server.js</code> lit aussi <code>vcgencmd get_throttled</code> et l'affiche dans la ligne « ❤️ en vie » du journal et sur la page Santé des tâches.</p>
 <div class="attention">Une sous-tension pendant une écriture coupe le fichier net. Le 06/12, la carte SD a été corrompue et des modules npm abîmés (<code>content-disposition</code>, <code>cheerio-select</code>) : PokéBot ne démarrait plus. Le 13/12, le Pi a enregistré 1 081 sous-tensions en une journée.</div>
 <h3>Le bilan</h3>

@@ -6,12 +6,13 @@ COURS.chapitre({
   duree: "35 min",
   html: `
 <p class="chapo">eBay n'est pas la seule source. Ce chapitre présente les trois autres : Vinted (des annonces et des ventes), TCGdex (le catalogue de toutes les cartes françaises) et CardMarket (des prix de comparaison, lus indirectement).</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) Vinted n'a pas de porte officielle pour programmes, alors PokéBot lit ses pages publiques comme le ferait un visiteur, lentement ; (2) <strong>TCGdex</strong> est une base gratuite de toutes les cartes Pokémon, qui sert de catalogue de référence ; (3) les prix CardMarket sont affichés pour comparer, mais n'entrent jamais dans la cote.</div>
 
 <h2>Vinted : lire une page comme un visiteur</h2>
 <p>Vinted n'offre pas d'API publique. PokéBot fait donc ce que ferait ton navigateur : il demande la page de recherche, reçoit du <strong>HTML</strong> (le texte de la page, voir <a href="#/bases">chapitre 1</a>), et en extrait les annonces. On appelle ça du <em>scraping</em> (« grattage » de page). Il reste limité à des pages publiques, à faible rythme, sans contournement de protection.</p>
 
 <h3>Une simple requête HTTP, Chromium en secours</h3>
-<p>Au début, les pages étaient ouvertes dans Chromium (un vrai navigateur sans écran). Le 1er novembre 2026, on a constaté que sur le Pi la page ouverte dans Chromium ne donnait plus aucune annonce, alors qu'une simple requête HTTP recevait la page complète. Depuis, l'ordre est inversé :</p>
+<p>Au début, les pages étaient ouvertes dans Chromium (un vrai navigateur, piloté par le serveur, sans fenêtre visible). Le 1er novembre 2026, on a constaté que sur le Pi la page ouverte dans Chromium ne donnait plus aucune annonce, alors qu'une simple requête HTTP recevait la page complète. Depuis, l'ordre est inversé :</p>
 <pre data-source="server.js : scrapeVintedSearch (raccourci)"><code>async function scrapeVintedSearch(query) {
   // adresse : https://www.vinted.fr/catalog?search_text=…&amp;order=newest_first (plus récentes d'abord)
   try {
@@ -33,9 +34,9 @@ const price = priceMatch ? parseFloat(priceMatch[1].replace(',', '.')) : null;
 const name = it.title.split(',')[0].trim();                    // le nom : avant la 1re virgule</code></pre>
 
 <h3>Lire une fiche d'annonce sans tout télécharger</h3>
-<p>Pour savoir si une annonce est vendue, il faut ouvrir sa fiche. Une fiche Vinted pèse environ 420 Ko, mais les données utiles (bloc <strong>JSON-LD</strong>, un résumé normalisé du produit que les sites publient pour les moteurs de recherche) arrivent vers 110 Ko. <code>fetchVintedLd</code> reçoit la page morceau par morceau (<em>stream</em>) et <strong>coupe la connexion</strong> dès que le bloc est complet (ou au-delà de 2 Mo).</p>
+<p>Pour savoir si une annonce est vendue, il faut ouvrir sa fiche. Une fiche Vinted pèse environ 420 Ko (kilooctets : 1 000 Ko font 1 Mo), mais les données utiles (bloc <strong>JSON-LD</strong>, un résumé normalisé du produit que les sites publient pour les moteurs de recherche) arrivent vers 110 Ko. <code>fetchVintedLd</code> reçoit la page morceau par morceau (<em>stream</em>) et <strong>coupe la connexion</strong> dès que le bloc est complet (ou au-delà de 2 Mo).</p>
 <p>Quand l'annonce est vendue, il n'y a plus de bloc JSON-LD ; le code cherche alors des indices dans la page : un badge titré « Vendu », et les drapeaux <code>can_buy</code>, <code>is_reserved</code>, <code>is_hidden</code>. Les règles exactes de décision (dont la règle des 24 h) sont au <a href="#/taches">chapitre 10</a>.</p>
-<div class="note">Le 21 octobre 2026, une fuite mémoire faisait planter le serveur toutes les 1 h 35 (« heap out of memory ») : la description extraite gardait en mémoire toute la page (~3 Mo) à laquelle elle était rattachée. Le code en fait maintenant une copie indépendante (<code>Buffer.from(desc, 'utf8').toString('utf8')</code>). Un détail invisible, mais vital sur 1 Go.</div>
+<div class="note">Le 21 octobre 2026, une <strong>fuite mémoire</strong> (de la mémoire occupée puis jamais rendue, qui s'accumule jusqu'à saturer) faisait planter le serveur toutes les 1 h 35 (« heap out of memory » : « plus de mémoire disponible ») : la description extraite gardait en mémoire toute la page (~3 Mo) à laquelle elle était rattachée. Le code en fait maintenant une copie indépendante (<code>Buffer.from(desc, 'utf8').toString('utf8')</code>). Un détail invisible, mais vital sur 1 Go.</div>
 
 <h3>Seulement les annonces françaises</h3>
 <p>vinted.fr montre aussi des annonces d'Italie, d'Espagne ou d'Allemagne, dont le titre ne dit pas la langue (« Carta Pokémon… »). Le code devine la langue du <em>vendeur</em> d'après ses petits mots courants : il compte, pour chaque langue, combien de mots d'une liste propre apparaissent dans le titre.</p>
@@ -88,10 +89,10 @@ for (const brief of sets) {
 }</code></pre>
 <p>Deux idées à retenir : une <strong>transaction</strong> par série (toutes les écritures d'un coup, bien plus rapide sur la carte SD, voir <a href="#/base">chapitre 4</a>), et une <strong>pause</strong> entre les requêtes, par politesse envers un service gratuit et pour ménager le Pi.</p>
 <div class="attention">Les numéros des promos sont un piège connu : chez TCGdex, la carte n° 44 de la série « SVP » n'a pas de total. Le code fabrique « SVP044 » (et « MEP… »), jamais « 044/225 », qui serait une autre carte (fonction <code>catalogCardNumber</code>, signalé le 21 octobre 2026).</div>
-<p>Le navigateur appelle aussi TCGdex directement, par exemple pour l'autocomplétion des noms dans Objectifs ou Alertes Vinted. C'est pourquoi la politique de sécurité du site (CSP) autorise <code>connect-src https://api.tcgdex.net</code> (<a href="#/securite">chapitre 6</a>).</p>
+<p>Le navigateur appelle aussi TCGdex directement, par exemple pour l'autocomplétion des noms (les suggestions qui apparaissent pendant que tu tapes) dans Objectifs ou Alertes Vinted. C'est pourquoi la politique de sécurité du site (CSP) autorise <code>connect-src https://api.tcgdex.net</code> (<a href="#/securite">chapitre 6</a>).</p>
 
 <h2>CardMarket : en comparaison seulement</h2>
-<p>CardMarket est la grande place de marché européenne des cartes. Son site est protégé par une vérification anti-robots (Cloudflare, testé le 5 octobre 2026). PokéBot ne le lit <strong>pas</strong> : décision fixe, pas de contournement.</p>
+<p>CardMarket est la grande place de marché européenne des cartes. Son site est protégé par une vérification anti-robots (fournie par Cloudflare, testé le 5 octobre 2026). PokéBot ne le lit <strong>pas</strong> : décision fixe, pas de contournement.</p>
 <p>En revanche, TCGdex republie chaque jour le <strong>guide des prix</strong> de CardMarket dans la fiche de chaque carte (champ <code>pricing.cardmarket</code>). Le fichier <code>cardmarket.js</code> le récupère :</p>
 <pre data-source="cardmarket.js : getCardmarketPrice (raccourci)"><code>const CACHE_TTL_MS = 6 * 60 * 60_000;      // le guide change une fois par jour : 6 h de cache
 …

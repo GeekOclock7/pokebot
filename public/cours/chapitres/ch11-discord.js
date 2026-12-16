@@ -6,11 +6,12 @@ COURS.chapitre({
   duree: "35 min",
   html: `
 <p class="chapo">Discord est la « sonnette » de PokéBot : c'est là qu'arrivent les alertes quand tu n'es pas devant le site. Ce chapitre explique comment le bot est branché, ce qu'il dit, et comment il réagit quand tu cliques ou tapes une commande.</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) un <strong>bot</strong> est un compte Discord piloté par un programme, ici par <code>server.js</code> ; (2) il poste les alertes dans tes salons et réagit à tes clics sur ses boutons et aux commandes <code>/cote</code> et <code>/manque</code> ; (3) son mot de passe (le <em>jeton</em>) est dans <code>.env</code>. <strong>Attention au mot « serveur »</strong> : dans ce chapitre, un <em>serveur Discord</em> est ton espace Discord (avec ses salons), à ne pas confondre avec le <em>serveur PokéBot</em> (le programme <code>server.js</code>). Dans le code, un serveur Discord s'appelle une <em>guild</em>.</div>
 
 <h2>Un bot, pas un webhook</h2>
 <p>Il existe deux façons d'écrire dans Discord depuis un programme :</p>
 <ul>
-  <li>un <strong>webhook</strong> : une adresse secrète qui permet de poster un message dans un salon. Simple, mais à sens unique ;</li>
+  <li>un <strong>webhook</strong> : une adresse web secrète qui permet de poster un message dans un salon. Simple, mais à sens unique ;</li>
   <li>un <strong>bot</strong> : un « utilisateur » automatique, avec son jeton, qui reste connecté, peut écrire dans plusieurs salons, recevoir des clics sur des boutons et des commandes.</li>
 </ul>
 <p>PokéBot utilise un <strong>bot</strong>, avec la bibliothèque <code>discord.js</code> (version 14). Aucun webhook n'est utilisé (GUIDE-DISCORD.md). Le bot est créé sur le portail <em>Discord Developer</em>, avec ton compte, puis invité sur ton serveur.</p>
@@ -62,7 +63,7 @@ COURS.chapitre({
   .setTimestamp()
   .setFooter({ text: 'PokéBot • Alerte Vinted' });
 if (alert.image) embed.setThumbnail(alert.image);</code></pre>
-<p>Cette fonction est « factorisée » : elle sert à l'envoi initial <em>et</em> au transfert vers le salon définitif, pour que l'aspect soit identique aux deux endroits.</p>
+<p>Cette fonction est « factorisée » (écrite une seule fois et réutilisée à plusieurs endroits, au lieu d'être recopiée) : elle sert à l'envoi initial <em>et</em> au transfert vers le salon définitif, pour que l'aspect soit identique aux deux endroits.</p>
 
 <h2>Les boutons : 📤 Transférer et ✅ Fait</h2>
 <p>Un message peut porter des <strong>composants</strong>, dont des boutons. Chaque bouton a un <code>customId</code> : une étiquette que Discord renvoie au bot quand on clique. PokéBot y glisse l'identifiant de la ligne en base :</p>
@@ -78,7 +79,7 @@ if (alert.image) embed.setThumbnail(alert.image);</code></pre>
   <li>poste une copie dans ton <strong>salon définitif</strong> (table <code>vinted_transfer_config</code>), marque l'alerte « traitée » (<code>dismissed = 1</code>) et supprime le message d'origine : « transférer » = « déplacer ».</li>
 </ol>
 <p>Le bouton ✅ Fait des rappels fonctionne pareil (<code>vinted_reminder_done_</code> + numéro) : il repousse l'échéance du rappel, puis grise le bouton.</p>
-<p>Le ping facultatif d'une alerte (<code>pingOnAlert</code>) écrit <code>&lt;@identifiant&gt;</code> en tête du message pour te notifier. L'identifiant Discord est celui que tu saisis dans Alertes Vinted &gt; « Ton ID Discord » (table <code>vinted_ping_config</code>), pas une valeur du code.</p>
+<p>La mention facultative (le « ping », qui fait sonner ton téléphone) d'une alerte (<code>pingOnAlert</code>) écrit <code>&lt;@identifiant&gt;</code> en tête du message pour te notifier. L'identifiant Discord est celui que tu saisis dans Alertes Vinted &gt; « Ton ID Discord » (table <code>vinted_ping_config</code>), pas une valeur du code.</p>
 
 <h2>Les commandes /cote et /manque</h2>
 <p>Ce sont des <strong>commandes slash</strong> : tu tapes « / » dans Discord et le bot propose ses commandes. Elles sont déclarées une fois, au démarrage, sur ton serveur :</p>
@@ -92,7 +93,7 @@ if (alert.image) embed.setThumbnail(alert.image);</code></pre>
 <p>Détails à connaître :</p>
 <ul>
   <li><strong>Aucun appel eBay ni Vinted.</strong> Les réponses sont lues en base, à partir des cotes précalculées (<code>cardCotesFor</code>) et des objectifs : instantané et gratuit en quota.</li>
-  <li><strong>Réponse privée</strong> (<code>ephemeral: true</code>) : seul toi la vois, même dans un salon public.</li>
+  <li><strong>Réponse privée</strong> (<code>ephemeral: true</code>, « éphémère ») : toi seul la vois, même dans un salon public.</li>
   <li><strong>Accès réservé</strong> : <code>discordSiteUser</code> accepte soit le compte Discord renseigné sur le site (administrateur), soit un administrateur du serveur Discord. Un membre ordinaire ne peut pas lire tes données.</li>
   <li><strong><code>deferReply</code></strong> : Discord exige une réponse en 3 secondes. Le bot répond d'abord « je réfléchis » (<code>deferReply</code>), calcule, puis complète avec <code>editReply</code>.</li>
   <li><strong>Limite de 2 000 caractères</strong> par message : <code>dCut</code> raccourcit à 1 900 et ajoute « … ».</li>
@@ -110,7 +111,7 @@ for (const name of MARKET_ALERT_CHANNELS) {                       // ['cotes-qui
 return null;</code></pre>
 <p>La fonction <code>n</code> « normalise » un nom : minuscules, accents retirés (<code>normalize('NFD')</code> sépare « é » en « e » + accent, puis on supprime les accents), tout ce qui n'est pas lettre ou chiffre supprimé. « 📈 Cotes-qui-bougent » et « cotes qui bougent » deviennent identiques.</p>
 <h3>Le cas des rapports par série</h3>
-<p>Le serveur Discord a un salon par série, rangé dans des catégories « Bloc… », nommé « &lt;code&gt;-&lt;nom&gt; » (par exemple <code>#ev03-5-151</code>). <code>rapports-series.js</code> contient des fonctions pures (sans base ni Discord) :</p>
+<p>Le serveur Discord a un salon par série, rangé dans des catégories « Bloc… », nommé « &lt;code&gt;-&lt;nom&gt; » (par exemple <code>#ev03-5-151</code>). <code>rapports-series.js</code> contient des fonctions « pures » (qui se contentent de calculer un résultat à partir de ce qu'on leur donne, sans lire la base ni parler à Discord, ce qui les rend faciles à tester) :</p>
 <ul>
   <li><code>matchSetChannels</code> associe chaque série à un salon par ressemblance de nom, en tolérant accents, majuscules, emojis et noms coupés ;</li>
   <li><code>setCode</code> traduit le code TCGdex vers celui des salons (<code>sv03.5</code> → <code>ev3.5</code>, <code>swsh12.5</code> → <code>eb12.5</code>…) ;</li>
@@ -123,7 +124,7 @@ return null;</code></pre>
 <p><code>sendMarketAlerts</code> garde les cartes suivies ou manquantes d'un objectif dont la cote <em>fiable</em> (au moins 5 ventes) a varié d'au moins 15 % sur 7 jours. Pour ne pas répéter, la table <code>market_alerts_sent</code> retient la date de chaque envoi : une même carte n'est annoncée qu'une fois par semaine (<code>MARKET_ALERT_REPEAT_MS</code>). Sans salon trouvé, rien n'est marqué envoyé : l'alerte repartira au calcul suivant.</p>
 
 <h2>Préparer le serveur Discord</h2>
-<p>Le guide <code>deploy/GUIDE-DISCORD.md</code> propose une structure (catégories ACCUEIL, ALERTES, ANALYSES, SITE) et le script <code>deploy/preparer-discord.js</code> qui crée les salons manquants. Il est prudent par construction : simulation par défaut, option <code>--appliquer</code> pour créer vraiment, <strong>ne supprime ni ne renomme rien</strong>, lit le jeton dans le <code>.env</code> sans le redemander, et passe par l'API web (REST) sans reconnecter le bot, donc sans doublon. Il demande temporairement au bot les droits « Gérer les salons » et « Gérer les rôles », à retirer ensuite.</p>
+<p>Le guide <code>deploy/GUIDE-DISCORD.md</code> propose une structure (catégories ACCUEIL, ALERTES, ANALYSES, SITE) et le script <code>deploy/preparer-discord.js</code> qui crée les salons manquants. Il est prudent par construction : simulation par défaut, option <code>--appliquer</code> pour créer vraiment, <strong>ne supprime ni ne renomme rien</strong>, lit le jeton dans le <code>.env</code> sans le redemander, et passe par l'API web de Discord (de type REST : de simples demandes HTTP, une par action) sans reconnecter le bot, donc sans doublon. Il demande temporairement au bot les droits « Gérer les salons » et « Gérer les rôles », à retirer ensuite.</p>
 <p>Permissions minimales du bot : voir les salons, envoyer des messages, intégrer des liens, voir les anciens messages, utiliser les commandes. Il n'a pas besoin d'être administrateur.</p>
 
 <details class="quiz"><summary>Question : pourquoi le bot ne demande-t-il que l'intent « Guilds » ?</summary>

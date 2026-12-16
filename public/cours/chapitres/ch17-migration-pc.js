@@ -6,11 +6,12 @@ COURS.chapitre({
   duree: "45 min",
   html: `
 <p class="chapo">Le 16 décembre, la PR 29 a préparé le passage du site du Raspberry Pi à un PC portable Windows allumé en permanence. Ce chapitre explique pourquoi, ce que chaque script remplace, et l'ordre exact des opérations, en pensant surtout à ce qui peut mal tourner.</p>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) on garde le même code et la même adresse, seule la machine change ; (2) le PC remplace les outils Linux du Pi par leurs équivalents Windows (tâches planifiées, PowerShell) ; (3) l'ordre est crucial : on arrête le Pi <em>avant</em> de démarrer le PC, jamais les deux en même temps ; (4) on garde le Pi intact quelques jours pour pouvoir revenir en arrière.</div>
 
 <div class="note">Ce chapitre décrit la migration <strong>telle que préparée</strong> par le guide <code>deploy/GUIDE-MIGRATION-PC.md</code> et la PR 29. Les scripts Windows ont été vérifiés par analyse de syntaxe et par des tests avec de faux services, mais <strong>pas encore exécutés sur un vrai Windows</strong> (c'est écrit dans la PR). Le guide prévoit un plan B pour le point le plus incertain (le démarrage sans session ouverte).</div>
 
 <h2>Pourquoi quitter le Pi</h2>
-<p>Au 15 décembre, le Pi avait des gels complets, des blocages du site jusqu'à 35 s, des sous-tensions à répétition et des sauvegardes en retard (<a href="#/raspberry">chapitre 13</a>). Un PC portable a une alimentation fiable, un vrai disque, beaucoup plus de mémoire, et sa batterie sert d'onduleur de poche en cas de coupure.</p>
+<p>Au 15 décembre, le Pi avait des gels complets, des blocages du site jusqu'à 35 s, des sous-tensions à répétition et des sauvegardes en retard (<a href="#/raspberry">chapitre 13</a>). Un PC portable a une alimentation fiable, un vrai disque, beaucoup plus de mémoire, et sa batterie sert d'onduleur de poche en cas de coupure (un <em>onduleur</em> est une batterie de secours qui prend le relais quand le courant saute).</p>
 <p>Le principe : <strong>le même code, le même tunnel, la même adresse publique</strong>. Seule la machine change. L'adresse <code>https://pokebot.geekoclock.fr</code> ne bouge pas, car c'est le tunnel Cloudflare qui la porte (<a href="#/cloudflare">chapitre 14</a>) : il suffit de brancher le tunnel sur la nouvelle machine.</p>
 <div class="attention">Règle d'or du projet : <strong>jamais PokéBot sur deux machines en même temps</strong>. Deux serveurs, c'est deux bots Discord connectés (alertes en double) et Cloudflare qui répartit les visites entre deux bases différentes. Les scripts sont conçus pour l'éviter (l'export arrête le Pi et l'empêche de redémarrer).</div>
 
@@ -31,7 +32,7 @@ COURS.chapitre({
 <h2>Le superviseur : systemd fait maison</h2>
 <p>Windows n'a pas de systemd. Plutôt que d'installer un outil tiers, le projet fournit un petit programme Node, <code>deploy/windows/superviseur.js</code>, qui reprend ses rôles :</p>
 <ul>
-  <li>lancer <code>server.js</code> comme <strong>programme enfant</strong> et le relancer s'il plante (code ≠ 0) ou si on clique sur « Redémarrer » dans le site (code 75, voir chapitre 13) ; un « Arrêter » (code 0) le laisse arrêté ;</li>
+  <li>lancer <code>server.js</code> comme <strong>programme enfant</strong> (un programme lancé et surveillé par un autre, son « parent ») et le relancer s'il plante (code ≠ 0) ou si on clique sur « Redémarrer » dans le site (code 75, voir chapitre 13) ; un « Arrêter » (code 0) le laisse arrêté ;</li>
   <li>écrire le journal dans <code>logs\\pokebot-AAAA-MM-JJ.log</code> ;</li>
   <li>lancer <code>verifier-site.js</code> après chaque démarrage (alerte Discord en cas de problème) ;</li>
   <li>écouter des ordres de <code>pokebot.ps1</code> sur <code>http://127.0.0.1:3334</code> (<code>/etat</code>, <code>/redemarrer</code>, <code>/arreter</code>), <strong>seulement en local</strong>, jamais depuis Internet.</li>
@@ -59,11 +60,11 @@ $trigger = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited</code></pre>
 <ul>
   <li><code>-AtStartup</code> : au démarrage de Windows, <strong>sans qu'une session soit ouverte</strong> (pas besoin de se connecter à l'écran).</li>
-  <li><code>S4U</code> : la tâche tourne sous ton compte sans mot de passe enregistré (limite : pas d'accès réseau authentifié, sans conséquence ici).</li>
+  <li><code>S4U</code> : la tâche tourne sous ton compte Windows sans que ton mot de passe soit enregistré (limite : elle ne peut pas ouvrir de dossier partagé protégé sur le réseau, sans conséquence ici).</li>
   <li>Tourne aussi sur batterie, sans limite de durée, relancée jusqu'à 999 fois à 1 minute d'écart.</li>
 </ul>
 <p>La seconde tâche, <strong>PokeBot - sauvegarde</strong>, lance <code>sauvegarde-quotidienne.js</code> chaque jour à 5h30 (<a href="#/sauvegardes">chapitre 15</a>).</p>
-<div class="attention">Point incertain, jamais testé sur le vrai PC : le démarrage sans session. Si le site ne répond pas après un redémarrage à froid, le plan B est <code>installer-windows.ps1 -Session</code> (PokéBot démarre à l'ouverture de session), combiné à la <strong>connexion automatique</strong> de Windows (<code>netplwiz</code>).</div>
+<div class="attention">Point incertain, jamais testé sur le vrai PC : le démarrage sans session. Si le site ne répond pas après un redémarrage à froid, le plan B est <code>installer-windows.ps1 -Session</code> (PokéBot démarre à l'ouverture de session), combiné à la <strong>connexion automatique</strong> de Windows (réglable avec l'outil <code>netplwiz</code>, à taper dans le menu Démarrer).</div>
 <h3>Le reste de l'installation</h3>
 <ul>
   <li><strong>Pas de veille</strong>, sur secteur comme sur batterie, et <strong>rien à la fermeture du capot</strong> (<code>powercfg</code>) : un portable qui s'endort n'héberge plus rien.</li>
@@ -95,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File deploy\\windows\\installer-windows.ps1<
 <p><code>winget</code> est l'installateur de logiciels de Windows, l'équivalent de <code>apt</code>. Il faut <strong>fermer puis rouvrir</strong> PowerShell après, pour que Windows retrouve les nouveaux programmes (<code>node -v</code> doit répondre 22 ou plus). Le script finit par « PokeBot n'est PAS démarré » : normal, les données ne sont pas encore là.</p>
 
 <h3>Étape 4 : exporter, copier, importer</h3>
-<p>Sur le Pi, on télécharge deux scripts depuis GitHub (le Pi n'a pas encore la version avec la migration) puis :</p>
+<p>Sur le Pi, on télécharge deux scripts depuis GitHub (le Pi n'a pas encore la version avec la migration ; les commandes exactes sont dans <code>GUIDE-MIGRATION-PC.md</code>) puis :</p>
 <pre data-source="Sur le Pi, via SSH"><code>bash /tmp/migration-pi.sh exporter</code></pre>
 <p>Le script <code>migration-pi.sh</code> :</p>
 <ol>
@@ -147,7 +148,7 @@ node deploy\\verifier-site.js</code></pre>
   <li>Session eBay expirée : le PC a un écran, donc <code>node login-ebay.js</code> directement, puis <code>pokebot.ps1 redemarrer</code> (plus de renvoi de cookies au Pi).</li>
   <li>Windows redémarre seul après une mise à jour : la tâche « au démarrage » relance PokéBot.</li>
   <li>Les secrets restent dans <code>C:\\pokebot\\.env</code>.</li>
-  <li>Une session Claude peut désormais travailler <em>directement</em> sur <code>C:\\pokebot</code> (Remote Control), sans passer par SSH.</li>
+  <li>Une session Claude peut désormais travailler <em>directement</em> sur le dossier du site du PC (fonction « Remote Control » de Claude, qui pilote ton ordinateur avec ton accord), sans passer par SSH.</li>
   <li>Batterie : activer, si le constructeur le propose, la limite de charge à ~80 % (le PC sera branché en permanence).</li>
 </ul>
 

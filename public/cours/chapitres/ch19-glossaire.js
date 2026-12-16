@@ -14,7 +14,7 @@ COURS.chapitre({
 <tr><td>HTTP / HTTPS</td><td>Le langage des demandes et réponses sur le web ; HTTPS est la version chiffrée (cadenas).</td><td><a href="#/bases">1</a>, <a href="#/cloudflare">14</a></td></tr>
 <tr><td>Adresse IP</td><td>L'adresse numérique d'une machine sur un réseau. Privée (<code>192.168.x.x</code>) à la maison, publique côté Internet.</td><td><a href="#/bases">1</a></td></tr>
 <tr><td>Port</td><td>Le « numéro de porte » d'un programme sur une machine. PokéBot écoute sur le <strong>3333</strong>.</td><td><a href="#/bases">1</a></td></tr>
-<tr><td>localhost / 127.0.0.1</td><td>« Cette machine-ci ». <code>http://127.0.0.1:3333</code> ouvre le site depuis la machine qui l'héberge.</td><td><a href="#/serveur">3</a></td></tr>
+<tr><td>localhost / 127.0.0.1</td><td>« Cette machine-ci ». <code>http://127.0.0.1:3333</code> ouvre le site depuis la machine qui l'héberge.</td><td><a href="#/bases">1</a></td></tr>
 <tr><td>Nom de domaine</td><td>Le nom lisible d'un site (<code>geekoclock.fr</code>).</td><td><a href="#/bases">1</a></td></tr>
 <tr><td>DNS</td><td>L'annuaire qui traduit un nom de domaine en adresse.</td><td><a href="#/cloudflare">14</a></td></tr>
 <tr><td>CNAME</td><td>Une entrée DNS qui dit « ce nom est un alias d'un autre nom ».</td><td><a href="#/cloudflare">14</a></td></tr>
@@ -26,6 +26,7 @@ COURS.chapitre({
 <tr><td>API</td><td>Une « porte » par laquelle un programme parle à un autre (ex. l'API Browse d'eBay, ou les routes <code>/api/…</code> du site).</td><td><a href="#/bases">1</a>, <a href="#/ebay">8</a></td></tr>
 <tr><td>JSON</td><td>Le format texte utilisé pour échanger des données structurées.</td><td><a href="#/bases">1</a></td></tr>
 <tr><td>Cookie / session</td><td>Un petit fichier gardé par le navigateur qui prouve que tu es connecté ; la session est rangée côté serveur (<code>sessions.db</code>).</td><td><a href="#/securite">6</a></td></tr>
+<tr><td>Protocole</td><td>Un ensemble de règles communes qui permettent à deux programmes de se comprendre (HTTP, SSH…).</td><td><a href="#/bases">1</a></td></tr>
 <tr><td>Cache</td><td>Une copie gardée pour aller plus vite (navigateur, Cloudflare, mémoire du serveur). Peut servir un fichier périmé.</td><td><a href="#/cloudflare">14</a></td></tr>
 </table>
 
@@ -44,6 +45,15 @@ COURS.chapitre({
 <tr><td><code>process.env</code></td><td>Comment le JavaScript lit les variables d'environnement.</td><td><a href="#/serveur">3</a></td></tr>
 <tr><td>Puppeteer</td><td>Bibliothèque qui pilote un navigateur Chromium sans écran.</td><td><a href="#/serveur">3</a></td></tr>
 <tr><td>Chromium</td><td>Le navigateur libre sur lequel Chrome est basé ; sur le Pi, celui du système.</td><td><a href="#/raspberry">13</a></td></tr>
+<tr><td>Bibliothèque</td><td>Du code écrit par d'autres, qu'on réutilise (Express, sqlite3…).</td><td><a href="#/serveur">3</a></td></tr>
+<tr><td>Script</td><td>Un fichier qui contient une liste de commandes ou d'instructions à exécuter d'un coup (<code>.sh</code> sous Linux, <code>.ps1</code> sous Windows, <code>.js</code> pour Node).</td><td><a href="#/bases">1</a></td></tr>
+<tr><td>Production</td><td>Le vrai site, celui que tu utilises au quotidien, par opposition à un essai ou un test.</td><td><a href="#/serveur">3</a></td></tr>
+<tr><td>Commentaire (dans le code)</td><td>Une note pour les humains, ignorée par l'ordinateur (lignes qui commencent par <code>//</code> ou <code>#</code>).</td><td><a href="#/bienvenue">0</a></td></tr>
+<tr><td>Fil (thread) / worker</td><td>Un « fil » est une ligne de travail dans un programme ; Node n'en a qu'un principal. Un worker est un second fil mis à part pour un calcul lourd.</td><td><a href="#/serveur">3</a>, <a href="#/images">12</a></td></tr>
+<tr><td>Promesse (<code>Promise</code>)</td><td>Un objet qui représente un résultat qui arrivera plus tard ; <code>await</code> attend qu'il arrive.</td><td><a href="#/base">4</a></td></tr>
+<tr><td>Expression régulière</td><td>Un motif de recherche dans un texte (par exemple « un ou plusieurs chiffres »).</td><td><a href="#/cote">7</a></td></tr>
+<tr><td>Passation</td><td>Le carnet de bord du projet (<code>passation/PASSATION.md</code>) : état actuel, travaux en cours, points à clarifier.</td><td><a href="#/bienvenue">0</a></td></tr>
+<tr><td><code>CLAUDE.md</code></td><td>Le fichier de consignes de Claude : règles du projet et décisions fixes de l'utilisateur.</td><td><a href="#/bienvenue">0</a></td></tr>
 <tr><td>Tâche de fond</td><td>Un traitement programmé par le serveur (balayage eBay, Vinted, entretien…), suivi dans Santé des tâches.</td><td><a href="#/taches">10</a></td></tr>
 </table>
 
@@ -52,11 +62,17 @@ COURS.chapitre({
 <tr><th>Mot</th><th>Définition</th><th>Chapitre</th></tr>
 <tr><td>SQLite</td><td>Une base de données contenue dans un seul fichier (<code>prices.db</code>).</td><td><a href="#/base">4</a></td></tr>
 <tr><td>Table / requête SQL</td><td>Un tableau de la base / une question posée à la base (<code>SELECT …</code>).</td><td><a href="#/base">4</a></td></tr>
+<tr><td>Hachage / hash</td><td>Une transformation à sens unique qui donne une courte « empreinte » à partir d'un contenu (mot de passe, fichier, commit). Impossible à inverser.</td><td><a href="#/securite">6</a>, <a href="#/front">5</a></td></tr>
+<tr><td>Index (base de données)</td><td>Une liste triée qui permet à la base de retrouver vite des lignes, comme l'index d'un livre.</td><td><a href="#/base">4</a></td></tr>
+<tr><td>Transaction</td><td>Un groupe d'écritures en base : tout passe, ou rien (si une étape échoue).</td><td><a href="#/base">4</a></td></tr>
 <tr><td>WAL</td><td>Mode de SQLite où les dernières écritures sont dans <code>prices.db-wal</code> avant d'être reversées dans la base.</td><td><a href="#/sauvegardes">15</a></td></tr>
 <tr><td><code>VACUUM INTO</code></td><td>Commande SQLite qui écrit une copie cohérente et compacte de la base, même en service.</td><td><a href="#/sauvegardes">15</a></td></tr>
 <tr><td>Cote</td><td>Le prix estimé d'une carte, par variante et par état, calculé depuis l'historique de ventes (médiane robuste).</td><td><a href="#/cote">7</a></td></tr>
 <tr><td>Médiane</td><td>La valeur du milieu d'une liste triée : moins sensible aux prix extrêmes que la moyenne.</td><td><a href="#/cote">7</a></td></tr>
 <tr><td>TCGdex</td><td>La source libre du catalogue des cartes (français).</td><td><a href="#/vinted-tcg">9</a></td></tr>
+<tr><td>Appel (d'API)</td><td>Une question posée à un service (par exemple à eBay) ; on les compte, car le quota en limite le nombre par jour.</td><td><a href="#/ebay">8</a></td></tr>
+<tr><td>Jeton (token)</td><td>Un laissez-passer numérique temporaire, ou le « mot de passe » d'un bot. À traiter comme un secret.</td><td><a href="#/ebay">8</a>, <a href="#/discord">11</a></td></tr>
+<tr><td>Scraping</td><td>Lire automatiquement les pages d'un site pour en extraire des informations.</td><td><a href="#/vinted-tcg">9</a></td></tr>
 <tr><td>Quota</td><td>Le nombre d'appels autorisés par jour auprès d'un service (eBay : limite 5 000).</td><td><a href="#/ebay">8</a></td></tr>
 </table>
 
@@ -75,6 +91,7 @@ COURS.chapitre({
 <tr><td><code>journalctl</code></td><td>La commande qui lit le journal de systemd.</td><td><a href="#/raspberry">13</a></td></tr>
 <tr><td>Watchdog</td><td>« Chien de garde » : redémarre la machine si elle ne donne plus de signe de vie.</td><td><a href="#/raspberry">13</a></td></tr>
 <tr><td>Swap</td><td>Mémoire d'échange sur le disque, bien plus lente que la RAM.</td><td><a href="#/raspberry">13</a></td></tr>
+<tr><td>Noyau (kernel)</td><td>Le cœur de Linux, qui parle directement au matériel.</td><td><a href="#/raspberry">13</a></td></tr>
 <tr><td>Sous-tension (undervolt)</td><td>Alimentation en dessous de 5 V : source de gels et de fichiers abîmés. Lue avec <code>vcgencmd get_throttled</code>.</td><td><a href="#/raspberry">13</a></td></tr>
 <tr><td>Point de montage</td><td>Le dossier où apparaît le contenu d'une clé USB (<code>/mnt/pokebot-sauvegardes</code>).</td><td><a href="#/sauvegardes">15</a></td></tr>
 </table>
@@ -131,6 +148,10 @@ COURS.chapitre({
 <tr><td>Prix indicatif</td><td>Estimation tirée des annonces (sans vente) quand aucune vente n'existe.</td></tr>
 <tr><td>Verdict Vinted</td><td>Pastille d'une alerte selon le prix par rapport à la cote : &lt; 85 % 🟢, 85–115 % 🟡, &gt; 115 % 🔴, ⚪ si peu de ventes.</td></tr>
 <tr><td>Restock</td><td>Retour en stock d'un produit surveillé (Radar restock).</td></tr>
+<tr><td>Raw</td><td>Carte « brute », non gradée.</td></tr>
+<tr><td>Lot</td><td>Annonce qui vend plusieurs cartes ensemble : écartée du calcul de cote.</td></tr>
+<tr><td>Analyse</td><td>Une recherche de prix lancée à la main depuis le site pour une carte.</td></tr>
+<tr><td>Enchère / achat immédiat</td><td>Enchère : la vente se termine à une heure fixe au plus offrant. Achat immédiat : prix fixe.</td></tr>
 </table>
 
 <details class="quiz"><summary>Question : quelle différence entre Git et GitHub ?</summary>
