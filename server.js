@@ -380,10 +380,8 @@ function versionedIndexHtml(file) {
     return v ? `${attr}="${url}?v=${v}"` : m;
   });
 }
-// Cours (16 déc. 2026) : public/cours/ est servi plus bas, après la session, réservé à l'admin.
-const isCoursPath = p => p === '/cours' || p.startsWith('/cours/');
 app.use((req, res, next) => {
-  if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/') || isCoursPath(req.path)) return next();
+  if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/')) return next();
   let rel;
   try { rel = decodeURIComponent(req.path); } catch { return next(); }
   if (rel.endsWith('/')) rel += 'index.html';
@@ -423,7 +421,7 @@ app.use((req, res, next) => {
   });
 });
 const _publicStatic = express.static(PUBLIC_DIR, { cacheControl: false });
-app.use((req, res, next) => isCoursPath(req.path) ? next() : _publicStatic(req, res, next));
+app.use(_publicStatic);
 
 // Réponses JSON de l'API de plus de 2 Ko compressées en gzip (listes d'annonces, cotes…)
 app.use('/api', (req, res, next) => {
@@ -508,16 +506,6 @@ app.use(session({
   saveUninitialized: false,
   cookie: { maxAge: 30 * 24 * 60 * 60 * 1000, httpOnly: true, sameSite: 'lax', secure: 'auto' },
 }));
-// ─── COURS (16 déc. 2026) ──────────────────────────────────────────────────────
-// Site de cours statique (public/cours/, onglet « Cours » du menu du compte). Il décrit le
-// fonctionnement interne du site : réservé au compte admin connecté, jamais mis en cache public.
-// Sans session admin : retour à l'accueil du site (connexion).
-app.use('/cours', (req, res, next) => {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
-  if (!req.session?.userId || req.session.role !== 'admin') return res.redirect(302, '/');
-  res.setHeader('Cache-Control', 'private, no-cache');
-  next();
-}, express.static(path.join(PUBLIC_DIR, 'cours'), { cacheControl: false }));
 app.use('/api', (req, res, next) => {
   const logged = !!req.session?.userId;
   const wait = hitLimit(`api:${logged ? 'u' + req.session.userId : req.ip || 'inconnu'}`, logged ? 240 : 40);
@@ -1149,15 +1137,25 @@ app.post('/api/auth/switch', async (req, res) => {
 
 // Ajouter un compte lié : vérifie username+mdp, génère un token longue durée, retourne l'info du compte
 app.post('/api/auth/add-linked-account', authRateLimit, requireAuth, async (req, res) => {
-  const { username, password } = req.body;
-  if (!username || !password) return res.json({ success: false, error: 'Champs manquants' });
+  const { username, password } = req.body || {};
+  if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) return res.json({ success: false, error: 'Champs manquants' });
+  if (username.length > 60 || password.length > 128) return res.json({ success: false, error: 'Identifiants incorrects' });
+  // Sécurité (16 déc. 2026, audit) : même blocage par pseudo que /api/auth/login (10 échecs en
+  // 15 min). Avant, ce formulaire permettait d'essayer des mots de passe sans ce blocage.
+  const failKey = username.trim().toLowerCase();
+  const locked = _loginFails.get(failKey);
+  if (locked && Date.now() <= locked.resetAt && locked.count >= LOGIN_FAIL_MAX) {
+    const retryAfter = Math.ceil((locked.resetAt - Date.now()) / 1000);
+    return res.status(429).set('Retry-After', String(retryAfter)).json({ success: false, error: `Trop de tentatives — réessaie dans ${Math.ceil(retryAfter / 60)} min` });
+  }
   try {
     const user = await dbGet('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username.trim()]);
     if (user && user.id === req.session.userId) return res.json({ success: false, error: 'C\'est ton compte actuel' });
     // Message générique volontaire (même si le compte n'existe pas) pour ne pas
     // permettre l'énumération des pseudos existants via ce formulaire.
     const ok = user ? await bcrypt.compare(password, user.password_hash) : false;
-    if (!user || !ok) return res.json({ success: false, error: 'Identifiants incorrects' });
+    if (!user || !ok) { loginFailed(req, failKey); return res.json({ success: false, error: 'Identifiants incorrects' }); }
+    _loginFails.delete(failKey);
     // Générer un token aléatoire valable 90 jours
     const token = require('crypto').randomBytes(32).toString('hex');
     const expiresAt = Date.now() + 90 * 24 * 60 * 60 * 1000;
@@ -3260,6 +3258,12 @@ setInterval(async () => {
   } catch {}
 }, 60 * 1000);
 
+// Options de secours si le bac à sable de Chromium ne démarre pas sur une machine (voir getBrowser)
+function chromeSandboxArgs() {
+  if (process.env.CHROME_SANS_BAC_A_SABLE !== '1') return [];
+  console.warn('⚠️  CHROME_SANS_BAC_A_SABLE=1 : Chromium tourne SANS bac à sable (moins sûr), à retirer dès que possible');
+  return ['--no-sandbox', '--disable-setuid-sandbox'];
+}
 async function getBrowser() {
   _browserLastUse = Date.now();
   if (_browser) {
@@ -3278,8 +3282,15 @@ async function getBrowser() {
   // Trouver Chrome disponible dans le cache puppeteer
   const cacheRoot = path.join(process.env.USERPROFILE || process.env.HOME || '', '.cache', 'puppeteer', 'chrome');
   let executablePath;
+  // 0. CHROME_PATH dans .env, sur toutes les plateformes (16 déc. 2026, audit de sécurité) : permet
+  // d'utiliser sous Windows le Chrome ou l'Edge du PC, mis à jour automatiquement, au lieu du Chrome
+  // de Puppeteer dont la version reste figée jusqu'au prochain npm ci.
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
+    executablePath = process.env.CHROME_PATH;
+    console.log(`✅ Chrome choisi par CHROME_PATH : ${executablePath}`);
+  }
   // 1. Cache puppeteer
-  if (fs.existsSync(cacheRoot)) {
+  if (!executablePath && fs.existsSync(cacheRoot)) {
     const versions = fs.readdirSync(cacheRoot).filter(d => d.startsWith('win64-') && !d.endsWith('.zip'));
     for (const v of versions.sort().reverse()) {
       const candidate = path.join(cacheRoot, v, 'chrome-win64', 'chrome.exe');
@@ -3314,9 +3325,13 @@ async function getBrowser() {
     userDataDir,
     ...(executablePath ? { executablePath } : {}),
     args: [
-      '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
-      '--disable-features=IsolateOrigins,site-per-process',
-      '--flag-switches-begin', '--disable-site-isolation-trials', '--flag-switches-end',
+      // Sécurité (16 déc. 2026, audit) : bac à sable et isolation des sites de Chromium RÉTABLIS.
+      // Ce Chromium exécute le JavaScript de sites tiers (eBay, Vinted, radar de restock, pubs) ;
+      // sans bac à sable, une seule faille de Chromium donnait accès au .env, à la base et à la
+      // session eBay. Le site ne tourne pas en root, le bac à sable fonctionne donc normalement.
+      // Secours seulement si Chromium refuse de démarrer : CHROME_SANS_BAC_A_SABLE=1 dans .env.
+      ...chromeSandboxArgs(),
+      '--disable-dev-shm-usage',
       '--no-restore-last-session', '--no-first-run',
       // Raspberry Pi : pas de carte graphique (pilote vc4, piste des arrêts brutaux du 12 oct. 2026)
       // et moins de processus Chromium en parallèle, pour limiter les pics de charge
@@ -6063,67 +6078,6 @@ async function _searchEbaySources({ probe=null, cardName, cardNumber='', country
 
   return { success: false, results: [], query: q, method: 'none', error: 'Aucun résultat trouvé' };
 }
-
-// ─── EBAY BROWSER PROXY ───────────────────────────────────────────────────────
-// Plus appelé par le site depuis le 5 oct. 2026 (contournait file/cache/pause eBay) — admin seulement.
-app.post('/api/ebay-proxy', requireAdmin, rateLimit, async (req, res) => {
-  const { url, cookies, userAgent, currency, country, maxResults } = req.body;
-  if (!url || !/^https:\/\/www\.ebay\.(fr|com|de|co\.uk|it|es|ca|com\.au)\//.test(url)) {
-    return res.status(400).json({ error: 'URL eBay invalide' });
-  }
-  try {
-    const response = await axios.get(url, {
-      timeout: 20000,
-      headers: {
-        'User-Agent': userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-        'Cookie': cookies || '',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-        'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8',
-        'Accept-Encoding': 'gzip, deflate, br',
-        'Referer': `https://www.ebay.fr/`,
-        'Upgrade-Insecure-Requests': '1',
-        'Sec-Fetch-Dest': 'document',
-        'Sec-Fetch-Mode': 'navigate',
-        'Sec-Fetch-Site': 'same-origin',
-        'Sec-Fetch-User': '?1',
-        'Cache-Control': 'no-cache',
-      },
-      maxRedirects: 3,
-    });
-
-    const cur = currency || '€';
-    const ctry = country || 'FR';
-    const max = parseInt(maxResults) || 50;
-    const $ = cheerio.load(response.data);
-    const results = [];
-
-    // Détection blocage
-    if (response.data.includes('captcha') || response.data.includes('robot') || response.data.includes('blocked')) {
-      return res.json({ success: false, results: [], reason: 'blocked' });
-    }
-
-    $('.s-item').each((i, el) => {
-      if (results.length >= max) return false;
-      const title = $(el).find('.s-item__title').text().trim();
-      if (!title || title === 'Shop on eBay') return;
-      const priceText = $(el).find('.s-item__price').first().text().trim();
-      // Gérer séparateur de milliers (1,200.00) et décimal virgule (1.200,00)
-      const price = parseFloat(priceText.replace(/[^0-9.,]/g, '').replace(/,(?=\d{3}([.,]|$))/g, '').replace(',', '.'));
-      if (isNaN(price) || price <= 0) return;
-      const date = $(el).find('.s-item__ended-date,.s-item__listingDate,.s-item__caption--signal,.POSITIVE').text().trim();
-      const link = $(el).find('a.s-item__link').attr('href') || '';
-      const img = $(el).find('.s-item__image-img').attr('src') || $(el).find('.s-item__image-img').attr('data-src') || '';
-      const cond = $(el).find('.SECONDARY_INFO').text().trim();
-      results.push({ title, price, currency: cur, priceFormatted: `${cur}${price.toFixed(2)}`, date, link, img, condition: cond, country: ctry });
-    });
-
-    console.log(`✅ eBay Proxy (cookies) : ${results.length} résultats`);
-    res.json({ success: true, results });
-  } catch (err) {
-    console.log(`⚠️  eBay Proxy échoué : ${err.response?.status || err.message}`);
-    res.json({ success: false, results: [], error: publicError(err), status: err.response?.status });
-  }
-});
 
 // ─── SUIVI AUTOMATIQUE DE CARTES (admin) ─────────────────────────────────────
 const TRACKING_FILE = path.join(__dirname, 'tracking.json');

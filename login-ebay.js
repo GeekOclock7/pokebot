@@ -53,7 +53,8 @@ function waitForEnter(question) {
     headless: false,
     userDataDir,
     executablePath,
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    // Bac à sable de Chromium gardé (16 déc. 2026) ; secours : CHROME_SANS_BAC_A_SABLE=1
+    args: process.env.CHROME_SANS_BAC_A_SABLE === '1' ? ['--no-sandbox', '--disable-setuid-sandbox'] : [],
   });
 
   const page = await browser.newPage();

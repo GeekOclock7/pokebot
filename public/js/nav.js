@@ -358,16 +358,3 @@ function _navTabsScrollUI() {
 }
 const _navOrigApplyUI = applySectionUI;
 applySectionUI = function(sec) { _navOrigApplyUI(sec); _navTabsScrollUI(); };
-
-/* ── Cours (16 déc. 2026) : lien « Cours » dans la barre des sections, admin seulement ──
-   Ouvre le site de cours (public/cours/, servi par server.js au compte admin connecté)
-   dans un nouvel onglet, pour ne pas quitter la page en cours. Ce n'est pas une section :
-   pas de data-sec, jamais marqué actif. */
-(function addCoursLink() {
-  const nav = document.getElementById('secNav');
-  if (!nav || nav.querySelector('.sec-cours')) return;
-  nav.insertAdjacentHTML('beforeend',
-    '<a class="sec-btn sec-admin sec-cours" href="/cours/" target="_blank" rel="noopener" title="Cours : comment fonctionne PokéBot">' +
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M4 19.5V5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M6 21h13v-3"/><path d="M9 7h6"/></svg><span>Cours</span></a>');
-})();

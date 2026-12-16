@@ -30,7 +30,8 @@ function findChrome() {
     headless: true,
     userDataDir: path.join(__dirname, '.puppeteer-profile'),
     executablePath: findChrome() || undefined,
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    // Bac à sable de Chromium gardé (16 déc. 2026) ; secours : CHROME_SANS_BAC_A_SABLE=1
+    args: process.env.CHROME_SANS_BAC_A_SABLE === '1' ? ['--no-sandbox', '--disable-setuid-sandbox'] : [],
   });
   const page = await browser.newPage();
   const session = await page.createCDPSession();
