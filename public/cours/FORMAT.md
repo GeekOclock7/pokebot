@@ -22,7 +22,7 @@ Le HTML est dans un gabarit JavaScript : **pas de backtick ni de `${`** dans le 
 `<p class="chapo">` (1 à 2 phrases : ce que tu sauras après) → plusieurs `<h2>` (pas de h1, le titre est ajouté) → `<h3>` au besoin → un ou deux `<details class="quiz">` à la fin (question dans `<summary>`, réponse dedans).
 
 ## Quiz et exercices d'un chapitre
-Chaque chapitre a un fichier `exercices/chNN-slug.js` (même nom que dans `chapitres/`, facultatif). Le moteur l'affiche à la fin du chapitre, sous deux `<h2>` « Quiz » et « Exercices », et garde la progression dans le navigateur (`localStorage`, clé `cours-progression`). La page `#/progression` récapitule les scores.
+Chaque chapitre a un fichier `exercices/chNN-slug.js` (même nom que dans `chapitres/`, facultatif). Le moteur l'intègre dans la page du chapitre : chaque question ou exercice qui porte un champ `sec` (numéro de la section `<h2>` après laquelle il apparaît, 0 = première section) est placé à la fin de cette section, sous un encadré « Vérifie-toi » pour les questions ; les autres vont à la fin, suivis du bilan du quiz. Les questions et exercices avec `sec` doivent être rangés par `sec` croissant dans le fichier (les numéros affichés suivent l'ordre du fichier). Le moteur garde la progression dans le navigateur (`localStorage`, clé `cours-progression`). La page `#/progression` récapitule les scores.
 
 ```js
 COURS.exercices({
@@ -57,3 +57,6 @@ COURS.exercices({
 - **Aucun secret** : jamais de clé, mot de passe, jeton, ID Discord, valeur de .env, IP publique. Dire seulement *où* ils se trouvent.
 - Vérifier chaque affirmation dans le code ou les guides (`deploy/`, CLAUDE.md, passation) ; signaler ce qui est incertain.
 - Renvoyer vers les autres chapitres par `<a href="#/id">…</a>`.
+
+## Numérotation et annexes
+Dans `assets/plan.js`, une entrée peut porter `num: "A"` : ce libellé remplace le numéro dans le sommaire et le fil d'Ariane, et l'entrée ne décale pas la numérotation des chapitres (les renvois « chapitre N » du texte restent valables). Elle peut être placée n'importe où dans le plan, par exemple dans le parcours de lecture : les annexes A et B sont après le chapitre 2.

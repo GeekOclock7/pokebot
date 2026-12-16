@@ -1,5 +1,5 @@
 /* Moteur du cours : navigation par #/chapitre[/section], sommaire, « sur cette page »,
- * précédent/suivant, recherche par section, thème, quiz et exercices de fin de chapitre,
+ * précédent/suivant, recherche par section, thème, questions intégrées au fil du chapitre, exercices,
  * progression gardée dans le navigateur (localStorage) et page #/progression. Aucune dépendance, aucun appel réseau :
  * fonctionne en file:// comme servi sous /cours/. */
 (function () {
@@ -18,6 +18,13 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function slug(s) { return norm(s).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 's'; }
   function route() { var p = location.hash.replace(/^#\/?/, '').split('/'); return { id: p[0] || '', sec: p[1] || '' }; }
+  // Numéro affiché d'un chapitre : sa position (0, 1, 2…) ou, pour une annexe, la lettre « num » du plan.
+  function numeros() {
+    var out = {}, n = -1;
+    plan.forEach(function (p) { if (!p.id) return; if (p.num) out[p.id] = p.num; else out[p.id] = ++n; });
+    return out;
+  }
+  function libelleNum(n) { return typeof n === 'number' ? 'Chapitre ' + n : n === '✓' ? 'Bilan' : 'Annexe ' + n; }
   function indexDe(id) { return liste.findIndex(function (p) { return p.id === id; }); }
 
   // Découpe le HTML d'un chapitre en sections (une par <h2>) pour la recherche.
@@ -67,10 +74,10 @@
 
   /* ---------- Sommaire ---------- */
   function construireSommaire() {
-    var h = '<ul class="toc"><li><a href="#/progression" data-id="progression" class="prog-lien"><span class="n"></span><span>Ma progression</span></a></li>', n = -1;
+    var h = '<ul class="toc"><li><a href="#/progression" data-id="progression" class="prog-lien"><span class="n"></span><span>Ma progression</span></a></li>', nums = numeros();
     plan.forEach(function (p) {
       if (p.partie) { h += '<li class="partie">' + esc(p.partie) + '</li>'; return; }
-      n++;
+      var n = nums[p.id];
       h += '<li><a href="#/' + p.id + '" data-id="' + p.id + '"' + (chapitres[p.id] ? '' : ' class="off" title="Pas encore rédigé"') + '>' +
            '<span class="n">' + n + '</span><span>' + esc(p.titre) + '</span>' + marque(p.id) + '</a></li>';
     });
@@ -100,12 +107,12 @@
       'les données eBay et Vinted, le bot Discord, le Raspberry Pi, Cloudflare, les sauvegardes et le déploiement.</p>' +
       '<p>Si c\'est ta première lecture, commence par <a href="#/bienvenue">le mode d\'emploi</a>, puis lis les chapitres 1 à 3 dans l\'ordre. ' +
       'Ensuite, chaque chapitre se lit seul. La recherche (touche <code>/</code>) porte sur tout le contenu.</p>' +
-      '<p>Chaque chapitre se termine par un quiz et quelques exercices pour vérifier que tu as compris. Ton score est gardé dans ce navigateur : ' +
+      '<p>Les questions de vérification sont placées dans le chapitre, juste après chaque section, et les exercices à la fin. Ton score est gardé dans ce navigateur : ' +
       'la page <a href="#/progression">Ma progression</a> montre ce qui est acquis et ce qui est à revoir.</p>';
-    var n = -1, ouvert = false;
+    var nums = numeros(), ouvert = false;
     plan.forEach(function (p) {
       if (p.partie) { if (ouvert) h += '</ol>'; h += '<div class="partie">' + esc(p.partie) + '</div><ol>'; ouvert = true; return; }
-      n++;
+      var n = nums[p.id];
       var c = chapitres[p.id];
       h += '<li' + (c ? '' : ' class="off"') + '><a href="#/' + p.id + '"><span class="n">' + n + '</span><span>' + esc(p.titre) + '</span>' +
            '<small>' + (c ? esc(c.resume || '') : 'Pas encore rédigé.') + '</small></a></li>';
@@ -130,8 +137,9 @@
     var meta = [c.niveau ? 'Niveau : ' + esc(c.niveau) : '', c.duree ? 'Lecture : ' + esc(c.duree) : ''].filter(Boolean).join(' · ');
     var nav = '<nav class="pn">' + (prev ? '<a href="#/' + prev.id + '"><small>Précédent</small>' + esc(prev.titre) + '</a>' : '<span></span>') +
               (next ? '<a class="suiv" href="#/' + next.id + '"><small>Suivant</small>' + esc(next.titre) + '</a>' : '') + '</nav>';
-    contenu.innerHTML = '<div class="page"><p class="fil"><a href="#/">Cours</a> / Chapitre ' + i + '</p><h1>' + esc(c.titre) + '</h1>' +
-      (meta ? '<p class="meta">' + meta + '</p>' : '') + '<div id="corps">' + c.html + blocExercices(c.id) + '</div>' + nav + '</div>';
+    contenu.innerHTML = '<div class="page"><p class="fil"><a href="#/">Cours</a> / ' + libelleNum(numeros()[r.id]) + '</p><h1>' + esc(c.titre) + '</h1>' +
+      (meta ? '<p class="meta">' + meta + '</p>' : '') + '<div id="corps">' + c.html + '</div>' + nav + '</div>';
+    integrerExercices(c.id);
     document.title = c.titre + ' · PokéBot';
 
     var vus = {}, toc = '';
@@ -150,29 +158,56 @@
 
   /* ---------- Quiz et exercices ---------- */
   var TYPES = { code: 'Trouver dans le code', commande: 'Prédire le résultat', comportement: 'Expliquer un comportement', pratique: 'Pratique' };
-  function blocExercices(id) {
-    var e = exos[id]; if (!e) return '';
-    var p = progDe(id), h = '';
-    chapCourant = id;
+  // Insère dans la page du chapitre : « Vérifie-toi » après chaque section (une question porte
+  // le numéro de sa section dans « sec », 0 = première section) ; le bilan du quiz, puis les
+  // exercices (au même endroit que leur section si « sec » est fourni, sinon à la fin).
+  function integrerExercices(id) {
+    var e = exos[id], corps = document.getElementById('corps'); if (!e || !corps) return;
+    var p = progDe(id); chapCourant = id;
+    var h2s = Array.prototype.slice.call(corps.querySelectorAll('h2'));
+    var parSec = {}, finQ = [], parSecX = {}, finX = [];
+    (e.quiz || []).forEach(function (q, k) {
+      if (typeof q.sec === 'number' && q.sec >= 0 && q.sec < h2s.length) (parSec[q.sec] = parSec[q.sec] || []).push(k); else finQ.push(k);
+    });
+    (e.exercices || []).forEach(function (x, k) {
+      if (typeof x.sec === 'number' && x.sec >= 0 && x.sec < h2s.length) (parSecX[x.sec] = parSecX[x.sec] || []).push(k); else finX.push(k);
+    });
+    function bloc(ks, kx) {
+      var h = '';
+      if (ks && ks.length) {
+        h += '<div class="verifie quizz" data-chap="' + id + '"><p class="verifie-titre">Vérifie-toi</p>';
+        ks.forEach(function (k) { h += question(e.quiz[k], k, p.rep[k]); });
+        h += '</div>';
+      }
+      (kx || []).forEach(function (k) { h += exoHtml(id, e.exercices[k], k, p); });
+      return h;
+    }
+    // du dernier au premier pour ne pas décaler les repères
+    for (var i = h2s.length - 1; i >= 0; i--) {
+      var h = bloc(parSec[i], parSecX[i]); if (!h) continue;
+      var box = document.createElement('div'); box.className = 'integre'; box.innerHTML = h;
+      var next = h2s[i + 1] || null;
+      if (next) corps.insertBefore(box, next); else corps.appendChild(box);
+    }
+    var fin = '';
     if (e.quiz && e.quiz.length) {
-      h += '<h2>Quiz</h2><p class="consigne">' + e.quiz.length + ' questions, dans l\'ordre du chapitre. Clique sur une réponse : la correction s\'affiche aussitôt. ' +
-           'Ton meilleur score est gardé dans ce navigateur.</p><div class="quizz" data-chap="' + id + '">';
-      e.quiz.forEach(function (q, k) { h += question(q, k, p.rep[k]); });
-      h += '<div class="bilan" aria-live="polite">' + bilan(e, p) + '</div></div>';
+      fin += '<div class="quizz" data-chap="' + id + '">' + (finQ.length ? '<p class="verifie-titre">Vérifie-toi</p>' + finQ.map(function (k) { return question(e.quiz[k], k, p.rep[k]); }).join('') : '') + '</div>';
+      fin += '<div class="bilan" aria-live="polite">' + bilan(e, p) + '</div>';
     }
-    if (e.exercices && e.exercices.length) {
-      h += '<h2>Exercices</h2><p class="consigne">À faire avec le chapitre ouvert (et, si tu veux, le code du projet). Cherche d\'abord seul, puis compare avec la solution.</p>';
-      e.exercices.forEach(function (x, k) {
-        var fait = !!p.faits[k];
-        h += '<div class="exo' + (fait ? ' fait' : '') + '"><div class="exo-tete"><span class="exo-n">Exercice ' + (k + 1) + '</span>' +
-             (x.type && TYPES[x.type] ? '<span class="exo-type">' + TYPES[x.type] + '</span>' : '') + '</div>' +
-             '<h3>' + esc(x.titre) + '</h3>' + x.enonce +
-             (x.indice ? '<details class="indice"><summary>Un indice</summary>' + x.indice + '</details>' : '') +
-             '<details class="solution"><summary>Voir la solution</summary>' + x.solution + '</details>' +
-             '<label class="exo-fait"><input type="checkbox" data-chap="' + id + '" data-exo="' + k + '"' + (fait ? ' checked' : '') + '> J\'ai fait cet exercice</label></div>';
-      });
+    if (finX.length) {
+      fin += '<h2>Exercices</h2><p class="consigne">À faire avec le chapitre ouvert (et, si tu veux, le code du projet). Cherche d\'abord seul, puis compare avec la solution.</p>';
+      finX.forEach(function (k) { fin += exoHtml(id, e.exercices[k], k, p); });
     }
-    return h;
+    var f = document.createElement('div'); f.className = 'integre'; f.innerHTML = fin; corps.appendChild(f);
+  }
+  function exoHtml(id, x, k, p) {
+    var fait = !!p.faits[k];
+    return '<div class="exo' + (fait ? ' fait' : '') + '"><div class="exo-tete"><span class="exo-n">Exercice ' + (k + 1) + '</span>' +
+      (x.type && TYPES[x.type] ? '<span class="exo-type">' + TYPES[x.type] + '</span>' : '') + '</div>' +
+      '<h3>' + esc(x.titre) + '</h3>' + x.enonce +
+      (x.indice ? '<details class="indice"><summary>Un indice</summary>' + x.indice + '</details>' : '') +
+      '<details class="solution"><summary>Voir la solution</summary>' + x.solution + '</details>' +
+      '<label class="exo-fait"><input type="checkbox" data-chap="' + id + '" data-exo="' + k + '"' + (fait ? ' checked' : '') + '> J\'ai fait cet exercice</label></div>';
   }
   function libelles(q) { return q.vf !== undefined ? ['Vrai', 'Faux'] : q.choix; }
   // Ordre d'affichage des choix : mélangé, mais toujours le même pour une question donnée
@@ -227,20 +262,16 @@
       chapCourant = id;
       var tmp = document.createElement('div'); tmp.innerHTML = question(e.quiz[k], k, i);
       var neuf = tmp.firstChild; qd.parentNode.replaceChild(neuf, qd);
-      zone.querySelector('.bilan').innerHTML = bilan(e, p);
+      var bl = contenu.querySelector('.bilan'); if (bl) bl.innerHTML = bilan(e, p);
       var opt = neuf.querySelector('.opt.bon'); if (opt) opt.focus({ preventScroll: true });
       construireSommaire();
       return;
     }
     var r = ev.target.closest('.recommencer');
     if (r) {
-      var cid = r.getAttribute('data-chap');
-      majProg(cid, function (p) { p.rep = {}; });
-      var z = contenu.querySelector('.quizz[data-chap="' + cid + '"]');
-      var tmp2 = document.createElement('div'); tmp2.innerHTML = blocExercices(cid);
-      z.parentNode.replaceChild(tmp2.querySelector('.quizz'), z);
-      var nz = contenu.querySelector('.quizz[data-chap="' + cid + '"]');
-      nz.scrollIntoView(); var o = nz.querySelector('.opt'); if (o) o.focus({ preventScroll: true });
+      majProg(r.getAttribute('data-chap'), function (p) { p.rep = {}; });
+      afficher(); construireSommaire();
+      var z = contenu.querySelector('.quizz .question'); if (z) z.scrollIntoView();
       return;
     }
     var eff = ev.target.closest('#effacer');
@@ -259,16 +290,16 @@
   });
 
   function pageProgression() {
-    var prog = lireProg(), n = -1, lignes = '', nbOk = 0, nbRevoir = 0, nbChap = 0, exoFaits = 0, exoTotal = 0;
+    var prog = lireProg(), nums = numeros(), lignes = '', nbOk = 0, nbRevoir = 0, nbChap = 0, exoFaits = 0, exoTotal = 0;
     plan.forEach(function (p) {
       if (p.partie) { lignes += '<tr class="partie"><td colspan="4">' + esc(p.partie) + '</td></tr>'; return; }
-      n++;
+      var n = nums[p.id];
       var e = exos[p.id]; if (!e) return;
       nbChap++;
       var pr = prog[p.id] || {}, st = etat(p.id), nf = Object.keys(pr.faits || {}).length, ne = (e.exercices || []).length;
       exoFaits += nf; exoTotal += ne;
       if (st.code === 'ok') nbOk++; else if (st.code === 'revoir') nbRevoir++;
-      lignes += '<tr><td><a href="#/' + p.id + '/quiz"><span class="n">' + n + '</span> ' + esc(p.titre) + '</a></td>' +
+      lignes += '<tr><td><a href="#/' + p.id + '"><span class="n">' + n + '</span> ' + esc(p.titre) + '</a></td>' +
         '<td class="num">' + (pr.best !== undefined ? pr.best + ' / ' + e.quiz.length : '–') + '</td>' +
         '<td class="num">' + nf + ' / ' + ne + '</td>' +
         '<td><span class="etat ' + st.code + '">' + st.texte + '</span>' + (pr.date ? '<small>' + dateFr(pr.date) + '</small>' : '') + '</td></tr>';

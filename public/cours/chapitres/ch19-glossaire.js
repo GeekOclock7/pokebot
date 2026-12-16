@@ -82,10 +82,10 @@ COURS.chapitre({
 <tr><td>Raspberry Pi</td><td>Petit ordinateur à faible coût ; le Pi 3 a 1 Go de RAM et une carte microSD.</td><td><a href="#/raspberry">13</a></td></tr>
 <tr><td>Linux / Debian</td><td>Le système d'exploitation du Pi (Raspberry Pi OS est une variante de Debian).</td><td><a href="#/raspberry">13</a></td></tr>
 <tr><td>Terminal / bash</td><td>La fenêtre où l'on tape des commandes ; bash est le langage de commandes de Linux.</td><td><a href="#/bases">1</a></td></tr>
-<tr><td>Chemin (path)</td><td>L'adresse d'un fichier ou d'un dossier : <code>C:\\pokebot\\server.js</code> sous Windows, <code>~/pokemon-bot/server.js</code> sous Linux.</td><td><a href="#/terminal">20</a></td></tr>
-<tr><td>Dossier courant</td><td>Le dossier dans lequel se trouve le terminal ; les commandes agissent par défaut dessus. <code>pwd</code> l'affiche, <code>cd</code> en change.</td><td><a href="#/terminal">20</a></td></tr>
-<tr><td>Tube (<code>|</code>) et redirection (<code>&gt;</code>)</td><td>Le tube envoie le résultat d'une commande à la suivante ; <code>&gt;</code> écrit le résultat dans un fichier en le remplaçant.</td><td><a href="#/terminal">20</a></td></tr>
-<tr><td>Fonction fléchée (<code>=&gt;</code>)</td><td>Une petite fonction écrite en une ligne : <code>s =&gt; s.price &gt; 0</code> se lit « pour s, donne : le prix de s est positif ».</td><td><a href="#/lire-code">21</a></td></tr>
+<tr><td>Chemin (path)</td><td>L'adresse d'un fichier ou d'un dossier : <code>C:\\pokebot\\server.js</code> sous Windows, <code>~/pokemon-bot/server.js</code> sous Linux.</td><td><a href="#/terminal">A</a></td></tr>
+<tr><td>Dossier courant</td><td>Le dossier dans lequel se trouve le terminal ; les commandes agissent par défaut dessus. <code>pwd</code> l'affiche, <code>cd</code> en change.</td><td><a href="#/terminal">A</a></td></tr>
+<tr><td>Tube (<code>|</code>) et redirection (<code>&gt;</code>)</td><td>Le tube envoie le résultat d'une commande à la suivante ; <code>&gt;</code> écrit le résultat dans un fichier en le remplaçant.</td><td><a href="#/terminal">A</a></td></tr>
+<tr><td>Fonction fléchée (<code>=&gt;</code>)</td><td>Une petite fonction écrite en une ligne : <code>s =&gt; s.price &gt; 0</code> se lit « pour s, donne : le prix de s est positif ».</td><td><a href="#/lire-code">B</a></td></tr>
 <tr><td>SSH</td><td>Ouvrir un terminal sur une autre machine à travers le réseau, de façon chiffrée.</td><td><a href="#/bases">1</a></td></tr>
 <tr><td><code>scp</code></td><td>Copier un fichier d'une machine à l'autre par SSH.</td><td><a href="#/migration-pc">17</a></td></tr>
 <tr><td><code>sudo</code></td><td>Lancer une commande avec les droits d'administrateur.</td><td><a href="#/raspberry">13</a></td></tr>
