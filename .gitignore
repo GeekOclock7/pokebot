@@ -43,3 +43,7 @@ holo-only-cards.json
 .nom-exact-20261209
 .prix-eleve-version-20261209
 .langue-etrangere-20261209
+
+# Migration Pi -> PC Windows (déc. 2026)
+logs/
+.services-avant-migration

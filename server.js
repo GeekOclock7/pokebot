@@ -5133,6 +5133,7 @@ setInterval(() => {
   } catch { mem = ` · libre ${mb(os.freemem())}/${mb(os.totalmem())} Mo`; }
   const log = power => console.log(`❤️ en vie · mémoire node ${mb(process.memoryUsage().rss)} Mo${mem}${power}`
     + ` · Chromium ${_browser ? 'ouvert' : 'fermé'} · API eBay ${_ebayApiCount.n}/${EBAY_API_DAILY_CAP} · dernière tâche eBay il y a ${Math.round((Date.now() - _lastEbayWorkAt) / 1000)} s`);
+  if (process.platform !== 'linux') return log(''); // vcgencmd n'existe que sur le Raspberry Pi
   require('child_process').execFile('vcgencmd', ['get_throttled'], { timeout: 5000 }, (err, out) =>
     log(err ? '' : ` · alim ${String(out).trim().replace('throttled=', '')}`));
 }, 2 * 60 * 1000);
@@ -9139,8 +9140,10 @@ app.post('/api/server-restart', requireAdmin, (req, res) => {
     // libéré dès le début (httpServer.close() sans attendre son callback, qui n'arrive qu'après
     // la fin de TOUTES les connexions keep-alive, dont le polling du journal lui-même).
     await shutdown('redémarrage depuis le site');
-    if (process.env.INVOCATION_ID) { // lancé par systemd : il relance tout seul sur code ≠ 0
-      console.log('🚀 Relance par systemd…');
+    // Lancé par systemd (Pi) ou par deploy/windows/superviseur.js (PC Windows) : ils relancent
+    // tout seuls sur code ≠ 0
+    if (process.env.INVOCATION_ID || process.env.POKEBOT_SUPERVISE) {
+      console.log(process.env.INVOCATION_ID ? '🚀 Relance par systemd…' : '🚀 Relance par le superviseur…');
       return setTimeout(() => process.exit(75), 100);
     }
     try {
@@ -9259,3 +9262,11 @@ async function gracefulShutdown(signal) {
 }
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+// Windows n'a pas de SIGTERM (un processus y est tué net) : le superviseur du PC
+// (deploy/windows/superviseur.js) demande l'arrêt propre par son canal de messages.
+// Si le superviseur lui-même est arrêté (tâche planifiée terminée), le canal se coupe : arrêt propre
+// aussi, pour ne pas laisser un PokéBot orphelin qui bloquerait le port au prochain lancement.
+if (process.send) {
+  process.on('message', m => { if (m === 'arret') gracefulShutdown('arrêt demandé par le superviseur'); });
+  process.on('disconnect', () => { if (!_signalSeen) gracefulShutdown('superviseur arrêté'); });
+}
