@@ -3158,8 +3158,9 @@ async function searchEbayScrape({ cardName, cardNumber, country, maxResults, day
   return results;
 }
 
-// ─── PUPPETEER STEALTH — ventes terminées & vendues (méthode principale) ──────
-// Utilise puppeteer-extra + stealth plugin pour contourner la détection eBay.
+// ─── PUPPETEER — ventes terminées & vendues (méthode principale) ──────────────
+// Chromium ordinaire, sans maquillage (16 déc. 2026 : module stealth retiré, décision
+// fixe « pas de navigateur maquillé »). Si eBay bloque, repli sur l'API Browse.
 // Scrape LH_Sold=1&LH_Complete=1 = uniquement les ventes réussies.
 
 let _puppeteerAvail = null;
@@ -3191,24 +3192,16 @@ function cbRecord(method, ok, cooldownMs = CB_COOLDOWN_MS) {
 async function checkPlaywright() {
   if (_puppeteerAvail !== null) return _puppeteerAvail;
   try {
-    require('puppeteer-extra');
-    require('puppeteer-extra-plugin-stealth');
+    require('puppeteer');
     _puppeteerAvail = true;
-    console.log('✅ Puppeteer stealth disponible');
+    console.log('✅ Puppeteer disponible');
   } catch {
     _puppeteerAvail = false;
-    console.warn('⚠️  Puppeteer stealth non installé. Lance: npm install puppeteer puppeteer-extra puppeteer-extra-plugin-stealth');
+    console.warn('⚠️  Puppeteer non installé. Lance: npm install puppeteer');
   }
   return _puppeteerAvail;
 }
 
-const _UA_LIST = [
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0',
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
-];
-function randUA() { return _UA_LIST[Math.floor(Math.random() * _UA_LIST.length)]; }
 function randDelay(min=800, max=2200) { return new Promise(r => setTimeout(r, min + Math.random() * (max - min))); }
 
 // ── Browser singleton ── Chromium reste ouvert entre les recherches ──────────
@@ -3267,9 +3260,7 @@ async function getBrowser() {
     }
   }
   if (_browserLaunching) return _browserLaunching;
-  const puppeteer = require('puppeteer-extra');
-  const StealthPlugin = require('puppeteer-extra-plugin-stealth');
-  puppeteer.use(StealthPlugin());
+  const puppeteer = require('puppeteer');
   const userDataDir = path.join(__dirname, '.puppeteer-profile');
   // Trouver Chrome disponible dans le cache puppeteer
   const cacheRoot = path.join(process.env.USERPROFILE || process.env.HOME || '', '.cache', 'puppeteer', 'chrome');
@@ -3311,7 +3302,6 @@ async function getBrowser() {
     ...(executablePath ? { executablePath } : {}),
     args: [
       '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
-      '--disable-blink-features=AutomationControlled',
       '--disable-features=IsolateOrigins,site-per-process',
       '--flag-switches-begin', '--disable-site-isolation-trials', '--flag-switches-end',
       '--no-restore-last-session', '--no-first-run',
@@ -3320,7 +3310,6 @@ async function getBrowser() {
       // Cache disque de Chromium limité à 32 Mo (4 déc. 2026 : profil à 358 Mo sur une carte SD pleine)
       ...(process.platform === 'linux' && process.arch === 'arm64' ? ['--disable-gpu', '--renderer-process-limit=2', '--disk-cache-size=33554432'] : []),
     ],
-    ignoreDefaultArgs: ['--enable-automation'],
   }).then(async b => {
     _browser = b; _browserLaunching = null;
     // Fermer tout onglet restauré/résiduel (défense en profondeur, en plus du
@@ -5584,7 +5573,7 @@ async function searchEbayPlaywright({ cardName, cardNumber='', country='FR', max
   if (priceMax) params.set('_udhi', priceMax);
 
   const url = `https://www.${domain}/sch/i.html?${params}`;
-  console.log(`🎭 Puppeteer stealth : ${url}`);
+  console.log(`🌐 Puppeteer : ${url}`);
 
   const browser = await getBrowser();
 
@@ -5600,15 +5589,6 @@ async function searchEbayPlaywright({ cardName, cardNumber='', country='FR', max
     rawResults = [];
     let blocked = false;
 
-    // Masquer webdriver + plugins pour tromper la détection eBay
-    await page.evaluateOnNewDocument(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-      Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
-      Object.defineProperty(navigator, 'languages', { get: () => ['fr-FR', 'fr', 'en-US', 'en'] });
-      window.chrome = { runtime: {} };
-    });
-
-    await page.setUserAgent(randUA());
     await page.setViewport({ width: 1366 + Math.floor(Math.random()*200), height: 768 + Math.floor(Math.random()*100) });
     await page.setExtraHTTPHeaders({
       'Accept-Language': country === 'FR' ? 'fr-FR,fr;q=0.9,en;q=0.8' : 'en-US,en;q=0.9',

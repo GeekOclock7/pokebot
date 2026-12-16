@@ -10,12 +10,9 @@
  * Usage : node export-ebay-cookies.js
  * ────────────────────────────────────────────────────────────────────────── */
 
-const puppeteer = require('puppeteer-extra');
-const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+const puppeteer = require('puppeteer');
 const path = require('path');
 const fs = require('fs');
-
-puppeteer.use(StealthPlugin());
 
 function findChrome() {
   const cacheRoot = path.join(process.env.USERPROFILE || process.env.HOME || '', '.cache', 'puppeteer', 'chrome');
