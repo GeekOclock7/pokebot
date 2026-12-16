@@ -62,7 +62,7 @@ flowchart LR
         CM[Guide des prix CardMarket<br>via TCGdex]
     end
     subgraph Pi["Raspberry Pi 3 (1 Go)"]
-        T[Tâches de fond<br>quota 4 850 appels/jour] --> DB[(SQLite WAL<br>prices.db)]
+        T[Tâches de fond<br>quota 4 950 appels/jour] --> DB[(SQLite WAL<br>prices.db)]
         IM[Comparaison d'images<br>OpenCV.js] --> DB
         DB --> C[Moteur de cote<br>cote.js]
         C --> API[API Express<br>100+ routes]
@@ -78,7 +78,7 @@ flowchart LR
 
 ### Contraintes et choix techniques
 - **Tout tient sur un Pi 3 à 1 Go de RAM** : requêtes étalées dans le temps, une seule requête eBay à la fois, deux onglets Chromium au maximum, heap Node plafonné à 384 Mo. Une fuite mémoire (pages Vinted retenues en mémoire) a été trouvée et corrigée en lisant les profils de consommation.
-- **Budget d'API** : les tâches de fond partagent un quota de 4 850 appels/jour (limite eBay : 5 000) ; la relecture des ~100 000 annonces suivies est priorisée selon l'âge de la série et le type d'annonce (enchères, achat immédiat).
+- **Budget d'API** : les tâches de fond partagent un quota de 4 950 appels/jour (limite eBay : 5 000) ; la relecture des ~100 000 annonces suivies est priorisée selon l'âge de la série et le type d'annonce (enchères, achat immédiat).
 - **SQLite en WAL** avec `synchronous=NORMAL`, purge et `VACUUM` nocturnes, sauvegarde quotidienne vers un PC et copie locale.
 - **Performance réseau** : compression gzip, cache long sur les fichiers versionnés (`?v=` remplacé automatiquement par une empreinte du fichier, rien à changer à la main), page d'accueil réduite de 110 à 23 Ko.
 - **Pas de framework front** : JavaScript natif découpé par onglet dans [`public/js/`](public/js).

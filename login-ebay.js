@@ -12,13 +12,10 @@
  * Usage : node login-ebay.js
  * ────────────────────────────────────────────────────────────────────────── */
 
-const puppeteer = require('puppeteer-extra');
-const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+const puppeteer = require('puppeteer');
 const path = require('path');
 const fs = require('fs');
 const readline = require('readline');
-
-puppeteer.use(StealthPlugin());
 
 function findChrome() {
   const cacheRoot = path.join(process.env.USERPROFILE || process.env.HOME || '', '.cache', 'puppeteer', 'chrome');
@@ -56,8 +53,7 @@ function waitForEnter(question) {
     headless: false,
     userDataDir,
     executablePath,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled'],
-    ignoreDefaultArgs: ['--enable-automation'],
+    args: ['--no-sandbox', '--disable-setuid-sandbox'],
   });
 
   const page = await browser.newPage();
