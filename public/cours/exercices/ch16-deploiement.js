@@ -31,7 +31,11 @@ COURS.exercices({
     { q: "Une mise à jour ne change que des fichiers de <code>public/</code>. Faut-il redémarrer le serveur ?",
       choix: ["Oui, toujours", "Non : le script ne le propose pas, il suffit de recharger la page (Ctrl+F5)", "Il faut redémarrer le Pi"],
       bonne: 1,
-      explication: "Le serveur relit et sert les fichiers de <code>public/</code> tels qu'ils sont sur le disque ; c'est le navigateur qui doit les recharger." }
+      explication: "Le serveur relit et sert les fichiers de <code>public/</code> tels qu'ils sont sur le disque ; c'est le navigateur qui doit les recharger." },
+    { q: "Situation : tu corriges une faute directement dans un fichier sur le PC qui héberge le site, « juste une lettre ». Quelle conséquence à la prochaine mise à jour ?",
+      choix: ["Aucune", "<code>mettre-a-jour</code> refuse de continuer (ou ton changement serait perdu) : toute modification de code doit passer par une PR", "Le site se met à jour deux fois"],
+      bonne: 1,
+      explication: "La machine du site doit rester identique à <code>main</code>. Une modification locale est un écart que le script refuse d'écraser en silence." }
   ],
   exercices: [
     { type: "commande", titre: "Lire la sortie de mettre-a-jour.sh",

@@ -96,6 +96,7 @@ COURS.chapitre({
 <p>À l'arrêt, le serveur suit une procédure propre : plus de nouvelle tâche, attente de celles en cours (5 s max), fermeture de Chromium, puis fermeture des bases. Sans cela, des erreurs « Database is closed » apparaissaient à chaque redémarrage automatique de 4h30 (<a href="#/raspberry">chapitre 13</a>).</p>
 
 <h2>Comment lire server.js sans se perdre</h2>
+<p>Les extraits de code de ce chapitre utilisent des briques de JavaScript (fonctions, flèches <code>=&gt;</code>, <code>await</code>, <code>||</code>) expliquées une à une dans l'annexe <a href="#/lire-code">Lire le JavaScript de PokéBot</a> : lis-la si une ligne te résiste.</p>
 <p>Le fichier est long mais bien balisé : des commentaires en <code>// ── TITRE (date) ──</code> ouvrent chaque grande section, avec la date et la raison. Cherche :</p>
 <ul>
   <li><code>app.get(</code> / <code>app.post(</code> : les routes ;</li>

@@ -38,7 +38,11 @@ COURS.exercices({
       explication: "Moins de 85 % : bonne affaire ; de 85 % à 115 % : prix juste ; plus de 115 % : trop cher. Avec moins de 5 ventes retenues : ⚪ Pas assez de ventes." },
     { q: "Une carte n'a aucune vente mais beaucoup d'annonces eBay en cours. Le prix « indicatif » affiché remplace la cote dans les calculs comme si c'était une vraie cote.",
       vf: false,
-      explication: "Le prix indicatif (médiane des prix demandés × un coefficient appris, ~0,5) est un ordre de grandeur, affiché à part. Son erreur médiane est de l'ordre de 49 %, contre 25 à 31 % pour une cote sur au moins 5 ventes." }
+      explication: "Le prix indicatif (médiane des prix demandés × un coefficient appris, ~0,5) est un ordre de grandeur, affiché à part. Son erreur médiane est de l'ordre de 49 %, contre 25 à 31 % pour une cote sur au moins 5 ventes." },
+    { q: "Situation : une carte a 3 ventes à 10 €, 11 € et 12 € sur 7 jours. Peut-on afficher un verdict « bonne affaire » sur une annonce à 8 € ?",
+      choix: ["Oui, 8 est sous 85 % de 11", "Non : avec moins de 5 ventes retenues, la cote est peu fiable et le verdict est « Pas assez de ventes »", "Oui, mais seulement sur Vinted"],
+      bonne: 1,
+      explication: "Le verdict exige au moins 5 ventes retenues (<code>MIN_SALES</code>). Une conclusion sur 3 ventes serait trop fragile." }
   ],
   exercices: [
     { type: "commande", titre: "Calculer une cote à la main",

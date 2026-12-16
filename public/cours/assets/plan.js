@@ -30,5 +30,10 @@ window.COURS_PLAN = [
   { id: "depannage",   fichier: "ch18-depannage.js",   titre: "Exploitation et dépannage",             etat: "pret" },
 
   { partie: "Annexes" },
-  { id: "glossaire",   fichier: "ch19-glossaire.js",   titre: "Glossaire",                             etat: "pret" }
+  { id: "glossaire",   fichier: "ch19-glossaire.js",   titre: "Glossaire",                             etat: "pret" },
+  { id: "terminal",    fichier: "ch20-terminal.js",    titre: "Le terminal : premiers pas",            etat: "pret" },
+  { id: "lire-code",   fichier: "ch21-lire-code.js",   titre: "Lire le JavaScript de PokéBot",         etat: "pret" },
+
+  { partie: "Pour finir" },
+  { id: "bilan",       fichier: "ch22-bilan.js",       titre: "Bilan : ce que tu sais faire maintenant", etat: "pret" }
 ];

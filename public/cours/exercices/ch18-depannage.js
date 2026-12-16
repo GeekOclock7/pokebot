@@ -31,7 +31,11 @@ COURS.exercices({
     { q: "Après un redémarrage, quand peut-on considérer que c'est réparé ?",
       choix: ["Dès que la commande de redémarrage est terminée", "Après avoir vu la ligne « ❤️ en vie », lancé <code>verifier-site.js</code> et regardé le journal quelques minutes", "Le lendemain matin"],
       bonne: 1,
-      explication: "Un redémarrage qui « réussit » peut cacher un serveur qui replante une minute plus tard." }
+      explication: "Un redémarrage qui « réussit » peut cacher un serveur qui replante une minute plus tard." },
+    { q: "Situation : le site affiche une erreur 502 de Cloudflare, et <code>systemctl is-active cloudflared</code> répond « active ». Que fais-tu ?",
+      choix: ["Je redémarre cloudflared", "Je regarde PokéBot lui-même : journal, puis redémarrage du service <code>pokebot</code> ; le tunnel fonctionne", "Je change le DNS"],
+      bonne: 1,
+      explication: "502 : le tunnel marche mais rien ne répond sur <code>localhost:3333</code>. C'est PokéBot qui est arrêté, planté ou en démarrage." }
   ],
   exercices: [
     { type: "comportement", titre: "Établir un diagnostic",

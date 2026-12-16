@@ -35,7 +35,11 @@ COURS.exercices({
     { q: "Pourquoi les cotes sont-elles rangées d'avance dans <code>card_cotes</code> ?",
       choix: ["Pour que les onglets lisent une valeur prête au lieu de relire les ventes de 20 000 cartes à chaque fois", "Parce que les valeurs sont différentes de celles calculées en direct", "Pour pouvoir les envoyer sur GitHub"],
       bonne: 0,
-      explication: "Calcul complet une fois par nuit, puis toutes les 30 s seulement pour les cartes qui ont eu une nouvelle vente. Les valeurs sont les mêmes ; seul le moment du calcul change." }
+      explication: "Calcul complet une fois par nuit, puis toutes les 30 s seulement pour les cartes qui ont eu une nouvelle vente. Les valeurs sont les mêmes ; seul le moment du calcul change." },
+    { q: "Situation : tu veux supprimer une analyse dont l'identifiant arrive dans l'adresse (<code>/api/db/12</code>). Quelle écriture est correcte et sûre ?",
+      choix: ["Coller l'identifiant dans le texte de la requête : <code>'DELETE FROM analyses WHERE id=' + id</code>", "Utiliser un point d'interrogation et passer la valeur à part : <code>'DELETE FROM analyses WHERE id=?', [parseInt(id)]</code>", "Supprimer la table puis la recréer"],
+      bonne: 1,
+      explication: "Avec la première écriture, un visiteur pourrait glisser du SQL dans l'adresse (injection). Avec <code>?</code>, la valeur est toujours traitée comme une simple donnée." }
   ],
   exercices: [
     { type: "commande", titre: "Prédire le résultat d'une migration",

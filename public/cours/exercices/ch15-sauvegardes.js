@@ -31,7 +31,11 @@ COURS.exercices({
     { q: "Pendant une restauration, pourquoi supprimer <code>prices.db-wal</code> et <code>prices.db-shm</code> ?",
       choix: ["Pour gagner de la place", "Parce qu'ils contiennent des écritures de l'ancienne base, que SQLite essaierait d'appliquer à la base restaurée", "Parce qu'ils contiennent des secrets"],
       bonne: 1,
-      explication: "Au mieux des données incohérentes, au pire une base abîmée." }
+      explication: "Au mieux des données incohérentes, au pire une base abîmée." },
+    { q: "Situation : la clé USB de sauvegarde s'est débranchée. Pourquoi est-ce important que le script vérifie le point de montage ?",
+      choix: ["Pour ne pas écrire sans le savoir sur la carte SD, en croyant que la copie est sur la clé", "Pour économiser de la batterie", "Pour éviter une alerte Discord"],
+      bonne: 0,
+      explication: "Le dossier <code>/mnt/pokebot-sauvegardes</code> existe même sans clé. Sans le contrôle, la « sauvegarde » partirait sur le même support que l'original." }
   ],
   exercices: [
     { type: "commande", titre: "Restaurer la sauvegarde d'hier",
