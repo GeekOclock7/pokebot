@@ -38,7 +38,7 @@ COURS.chapitre({
 </ul>
 
 <h2>Comment apprendre vraiment</h2>
-<p>Lire ne suffit pas : on croit comprendre, puis on ne sait plus l'expliquer. Voici une méthode simple, qui s'appuie sur les quiz et les exercices à la fin de chaque chapitre.</p>
+<p>Lire ne suffit pas : on croit comprendre, puis on ne sait plus l'expliquer. Voici une méthode simple, qui s'appuie sur les questions « Vérifie-toi » glissées dans chaque chapitre, après chaque section, et sur les exercices.</p>
 <ol>
   <li><strong>Lis un chapitre</strong>, sans chercher à tout retenir. Note les mots qui t'échappent.</li>
   <li><strong>Réponds au quiz</strong> sans rouvrir le chapitre. Les erreurs sont utiles : la correction explique et renvoie au passage concerné.</li>
@@ -66,11 +66,11 @@ COURS.chapitre({
 <h2>Plan du cours</h2>
 <table>
 <tr><th>Partie</th><th>Ce que tu y apprends</th></tr>
-<tr><td>Pour commencer</td><td>Le vocabulaire du web, puis PokéBot vu de haut.</td></tr>
+<tr><td>Pour commencer</td><td>Le vocabulaire du web, PokéBot vu de haut, puis deux annexes à lire dans la foulée : le terminal (A) et le JavaScript de PokéBot (B).</td></tr>
 <tr><td>Le cœur du programme</td><td>Serveur, base de données, interface, comptes, calcul de la cote.</td></tr>
 <tr><td>Les données de l'extérieur</td><td>eBay, Vinted, TCGdex, tâches de fond, Discord, comparaison d'images.</td></tr>
 <tr><td>Faire tourner le tout</td><td>Raspberry Pi, Cloudflare, sauvegardes, GitHub, migration vers le PC, dépannage.</td></tr>
-<tr><td>Annexes</td><td>Glossaire, le terminal pour débutants, lire le JavaScript de PokéBot.</td></tr>
+<tr><td>Annexes</td><td>Le glossaire, à consulter quand un mot t'échappe.</td></tr>
 <tr><td>Pour finir</td><td>Un bilan avec des mises en situation et une liste de compétences.</td></tr>
 </table>
 
