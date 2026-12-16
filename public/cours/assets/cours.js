@@ -54,7 +54,11 @@
   }
   function marquerActif() {
     var id = route().id;
-    sommaire.querySelectorAll('a').forEach(function (a) { a.classList.toggle('actif', a.getAttribute('data-id') === id); });
+    var actif = null;
+    sommaire.querySelectorAll('a').forEach(function (a) { var on = a.getAttribute('data-id') === id; a.classList.toggle('actif', on); if (on) actif = a; });
+    // garde le chapitre courant visible dans le sommaire (utile en bas de liste et sur mobile)
+    if (actif && (actif.offsetTop < sommaire.scrollTop || actif.offsetTop + actif.offsetHeight > sommaire.scrollTop + sommaire.clientHeight))
+      sommaire.scrollTop = Math.max(0, actif.offsetTop - sommaire.clientHeight / 2);
   }
 
   /* ---------- Pages ---------- */
@@ -112,6 +116,10 @@
     if (!liens.length) return;
     var cur = '';
     hs.forEach(function (h) { if (h.getBoundingClientRect().top < 120) cur = h.id; });
+    // Fin de page : les dernières sections sont courtes et n'atteignent jamais le haut de l'écran,
+    // on active donc la dernière.
+    var bas = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    if (bas) cur = hs[hs.length - 1].id;
     liens.forEach(function (a) { a.classList.toggle('actif', a.getAttribute('data-s') === cur); });
   }
   window.addEventListener('scroll', suivreScroll, { passive: true });
