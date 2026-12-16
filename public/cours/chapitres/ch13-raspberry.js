@@ -6,7 +6,7 @@ COURS.chapitre({
   duree: "45 min",
   html: `
 <p class="chapo">Pendant deux mois, tout PokéBot a tourné sur un Raspberry Pi 3 posé chez toi. Après ce chapitre, tu sauras comment Linux le fait démarrer tout seul, comment le lire quand il va mal, et pourquoi on l'a quitté pour un PC portable.</p>
-<div class="note"><strong>Si tu débutes</strong>, retiens : (1) le Pi est un petit ordinateur sous <strong>Linux</strong> qu'on pilote à distance avec des commandes tapées dans un terminal ; (2) <strong>systemd</strong> est le programme de Linux qui démarre PokéBot tout seul et le relance s'il plante ; (3) le Pi a fini par geler à cause de sa carte mémoire lente et de son alimentation fragile. Les tableaux de commandes servent de pense-bête : tu n'as pas à les retenir.</div>
+<div class="note"><strong>Si tu débutes</strong>, retiens : (1) le Pi est un petit ordinateur sous <strong>Linux</strong> qu'on pilote à distance avec des commandes tapées dans un terminal ; (2) <strong>systemd</strong> est le programme de Linux qui démarre PokéBot tout seul et le relance s'il plante ; (3) le Pi a fini par geler à cause de sa carte mémoire lente et de son alimentation fragile. Les tableaux de commandes servent de pense-bête : tu n'as pas à les retenir. Si le terminal est nouveau pour toi, lis d'abord l'annexe <a href="#/terminal">Le terminal : premiers pas</a>.</div>
 
 <h2>Un ordinateur de la taille d'une carte de crédit</h2>
 <p>Le <strong>Raspberry Pi 3</strong> est un vrai ordinateur, très petit et très économe : il consomme quelques watts, contre 30 à 60 pour un PC. Il a été choisi pour pouvoir rester allumé 24 h/24 sans laisser le PC tourner (le Suivi des prix de 8h passe ainsi tous les jours).</p>

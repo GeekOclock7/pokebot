@@ -86,7 +86,7 @@ Cookie: connect.sid=…   (ton ticket de connexion : prouve que tu es connecté,
 <p>Le <strong>terminal</strong> (PowerShell sur Windows, bash sur le Pi) est une fenêtre où l'on donne des ordres à l'ordinateur en tapant du texte, au lieu de cliquer. Le Pi fonctionne sous <strong>Linux</strong>, un système d'exploitation (l'équivalent de Windows) très répandu sur les serveurs. Le Pi n'a ni écran ni clavier branchés : tu le pilotes avec <strong>SSH</strong> (<em>Secure Shell</em>, « terminal sécurisé »), qui ouvre un terminal sur le Pi depuis ton PC, à travers le réseau, de façon chiffrée.</p>
 <pre data-source="Se connecter au Pi (depuis PowerShell)"><code>ssh geekoclock@pokebot.local</code></pre>
 <p>Lecture : « ouvre un terminal sécurisé sur la machine <code>pokebot.local</code>, en tant qu'utilisateur <code>geekoclock</code> ».</p>
-<p>Après connexion, tout ce que tu tapes s'exécute <em>sur le Pi</em>. C'est ainsi que sont lancés les scripts <code>.sh</code> du dossier <code>deploy/</code> (un <strong>script</strong> est un fichier qui contient une liste de commandes à exécuter d'un coup ; <code>.sh</code> pour Linux, <code>.ps1</code> pour Windows).</p>
+<p>Après connexion, tout ce que tu tapes s'exécute <em>sur le Pi</em>. Si tu n'as jamais ouvert de terminal, l'annexe <a href="#/terminal">Le terminal : premiers pas</a> t'apprend à t'y repérer et à distinguer les commandes sans danger des autres. C'est ainsi que sont lancés les scripts <code>.sh</code> du dossier <code>deploy/</code> (un <strong>script</strong> est un fichier qui contient une liste de commandes à exécuter d'un coup ; <code>.sh</code> pour Linux, <code>.ps1</code> pour Windows).</p>
 
 <h2>9. Lire une ligne de code sans paniquer</h2>
 <p>Tu croiseras beaucoup d'extraits de code. Pas besoin de savoir programmer pour en saisir l'idée : il suffit de reconnaître quelques briques.</p>
@@ -106,7 +106,7 @@ Cookie: connect.sid=…   (ton ticket de connexion : prouve que tu es connecté,
   <li><code>|| 3333</code> : « … ou, s'il n'existe pas, 3333 » (<code>||</code> se lit « ou sinon ») ;</li>
   <li><code>;</code> : fin de l'instruction, comme un point à la fin d'une phrase.</li>
 </ul>
-<div class="astuce">Face à un bloc de code, lis d'abord les noms (ils sont souvent parlants : <code>loadStockTab</code> = « charger l'onglet stock ») et les commentaires en français. C'est suffisant pour suivre le cours.</div>
+<div class="astuce">Pour aller plus loin dans la lecture du code, voir l'annexe <a href="#/lire-code">Lire le JavaScript de PokéBot</a>. Face à un bloc de code, lis d'abord les noms (ils sont souvent parlants : <code>loadStockTab</code> = « charger l'onglet stock ») et les commentaires en français. C'est suffisant pour suivre le cours.</div>
 
 <h2>Récapitulatif en un schéma</h2>
 <div class="schema"><pre>Navigateur (HTML + CSS + JavaScript, le « front »)

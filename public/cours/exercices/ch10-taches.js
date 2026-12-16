@@ -39,7 +39,11 @@ COURS.exercices({
     { q: "Une enchère n'est plus rendue par eBay, et le dernier prix vu date de 10 h avant la fin. Que se passe-t-il ?",
       choix: ["La vente est enregistrée au dernier prix vu", "La vente est écartée avec la raison « prix final non confirmé »", "L'enchère est relue jusqu'à ce qu'eBay réponde"],
       bonne: 1,
-      explication: "Une enchère monte surtout à la fin : un prix vu plus de 6 h avant (<code>AUCTION_STALE_HOURS</code>) n'est pas le prix de vente. Règle en place depuis le 5 décembre 2026." }
+      explication: "Une enchère monte surtout à la fin : un prix vu plus de 6 h avant (<code>AUCTION_STALE_HOURS</code>) n'est pas le prix de vente. Règle en place depuis le 5 décembre 2026." },
+    { q: "Situation : une vente détectée a une photo à 12 % de ressemblance, mais son titre contient le numéro complet exact de la carte et son prix est proche de la cote. Est-elle écartée ?",
+      choix: ["Oui, 12 % est sous le seuil de 30 %", "Non : le numéro complet exact dans le titre l'emporte sur la photo seule, sauf prix anormalement bas", "Oui, toujours"],
+      bonne: 1,
+      explication: "Cartes alternatives, dorées et réimpressions donnent de faibles scores pour la bonne carte. La photo est un indice, pas un juge (chapitres 10 et 12)." }
   ],
   exercices: [
     { type: "comportement", titre: "Suivre une annonce jusqu'à la cote",

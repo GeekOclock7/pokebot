@@ -35,7 +35,11 @@ COURS.exercices({
     { q: "La commande <code>vcgencmd get_throttled</code> répond <code>throttled=0x0</code>. Qu'est-ce que ça veut dire ?",
       choix: ["Aucun souci d'alimentation ni de surchauffe depuis le démarrage", "Le Pi est en panne", "La carte SD est pleine"],
       bonne: 0,
-      explication: "Toute autre valeur signale un problème depuis le démarrage (sous-tension, par exemple). Le 13/12, le Pi a enregistré 1 081 sous-tensions en une journée." }
+      explication: "Toute autre valeur signale un problème depuis le démarrage (sous-tension, par exemple). Le 13/12, le Pi a enregistré 1 081 sous-tensions en une journée." },
+    { q: "Situation : tu cliques sur « Arrêter » dans Réglages &gt; Serveur et le site ne revient pas tout seul. Est-ce un bug ?",
+      choix: ["Oui, systemd devrait toujours relancer", "Non : « Arrêter » quitte avec le code 0, que systemd ne considère pas comme un échec ; il faut démarrer le service à la main", "Oui, c'est le watchdog"],
+      bonne: 1,
+      explication: "Seul un code différent de 0 déclenche la relance (<code>Restart=on-failure</code>). « Redémarrer » utilise le code 75 exprès." }
   ],
   exercices: [
     { type: "commande", titre: "Remettre la nuit dans l'ordre",

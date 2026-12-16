@@ -34,7 +34,11 @@ COURS.exercices({
     { q: "Comment le serveur force-t-il le navigateur à recharger un fichier JavaScript modifié ?",
       choix: ["Il remplace automatiquement le <code>?v=…</code> de son adresse par une empreinte (hash) du contenu", "Il faut changer le numéro <code>?v=</code> à la main à chaque modification", "Il désactive le cache pour tous les fichiers"],
       bonne: 0,
-      explication: "Depuis le 9 décembre 2026, <code>versionedIndexHtml</code> calcule une empreinte par fichier : un fichier modifié a une nouvelle adresse, donc le navigateur le recharge. Les numéros écrits à la main ne servent plus." }
+      explication: "Depuis le 9 décembre 2026, <code>versionedIndexHtml</code> calcule une empreinte par fichier : un fichier modifié a une nouvelle adresse, donc le navigateur le recharge. Les numéros écrits à la main ne servent plus." },
+    { q: "Situation : tu écris du code qui affiche le titre d'une annonce avec <code>innerHTML</code>. Un vendeur a mis <code>&lt;script&gt;…&lt;/script&gt;</code> dans son titre. Que dois-tu faire ?",
+      choix: ["Rien, le navigateur ignore les scripts dans les titres", "Passer le titre par <code>escHtml</code> avant de l'afficher", "Afficher le titre en majuscules"],
+      bonne: 1,
+      explication: "Sans échappement, le script s'exécuterait dans ton navigateur, connecté en admin (XSS). <code>escHtml</code> transforme les chevrons en texte inoffensif (chapitres 5 et 6)." }
   ],
   exercices: [
     { type: "code", titre: "Trouver le code d'un onglet",

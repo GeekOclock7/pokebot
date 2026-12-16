@@ -38,7 +38,11 @@ COURS.exercices({
     { q: "Tu as collé par erreur le jeton du bot Discord dans un message. Que faut-il faire ?",
       choix: ["Supprimer le message, ça suffit", "Régénérer le jeton chez Discord et mettre le nouveau dans <code>.env</code>", "Redémarrer le serveur"],
       bonne: 1,
-      explication: "Un secret publié une seule minute doit être considéré comme connu. Le supprimer ne suffit pas : il faut le changer chez le service concerné." }
+      explication: "Un secret publié une seule minute doit être considéré comme connu. Le supprimer ne suffit pas : il faut le changer chez le service concerné." },
+    { q: "Situation : un visiteur non connecté devine l'adresse <code>/api/stock</code> et la tape dans son navigateur. Qu'obtient-il ?",
+      choix: ["La liste du stock, car l'adresse est publique", "Une réponse 401 « Non connecté » ou 403 selon le cas : la garde côté serveur refuse", "La page d'accueil de PokéBot"],
+      bonne: 1,
+      explication: "Cacher un bouton ne protège rien : c'est la garde <code>requireAuth</code>/<code>requireAdmin</code> sur la route qui compte." }
   ],
   exercices: [
     { type: "comportement", titre: "Le mot de passe qui ne change pas",

@@ -31,7 +31,11 @@ COURS.exercices({
     { q: "Pourquoi le serveur suit-il une procédure d'arrêt propre (attendre les tâches, fermer Chromium, puis les bases) ?",
       choix: ["Pour éviter les erreurs « Database is closed » au redémarrage automatique de 4h30", "Pour envoyer un message d'au revoir sur Discord", "Parce que systemd l'exige"],
       bonne: 0,
-      explication: "Sans cette procédure, des tâches encore en cours écrivaient dans une base déjà fermée à chaque redémarrage automatique." }
+      explication: "Sans cette procédure, des tâches encore en cours écrivaient dans une base déjà fermée à chaque redémarrage automatique." },
+    { q: "Situation : la page des cotes met 30 secondes à s'ouvrir, mais toutes les autres pages répondent normalement. Tu sais que Node n'a qu'un seul fil. Quelle hypothèse est la plus cohérente ?",
+      choix: ["Le fichier est trop long à télécharger", "Une opération longue et bloquante (par exemple une lecture synchrone) occupe le fil quand cette page est demandée", "Le port est mauvais"],
+      bonne: 1,
+      explication: "Pendant qu'une opération synchrone tourne, Node ne peut rien faire d'autre : c'est la cause des blocages vus sur le Pi. Mais comme les autres pages marchent, c'est probablement propre à cette route ou aux données qu'elle lit (voir chapitres 4 et 18)." }
   ],
   exercices: [
     { type: "commande", titre: "Prédire le port utilisé",

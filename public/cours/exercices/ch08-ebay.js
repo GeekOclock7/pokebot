@@ -34,7 +34,11 @@ COURS.exercices({
       explication: "Comme un bâton de parole : <code>bgAcquire</code> le prend (ou passe son tour s'il est déjà pris), <code>bgRelease</code> le rend dès la réponse reçue. L'écriture en base se fait après, sans bloquer." },
     { q: "Le Chromium qui ouvre la page « Vendus » d'eBay utilise un module « furtif » pour passer inaperçu.",
       vf: false,
-      explication: "Le module <code>puppeteer-extra-plugin-stealth</code> a été retiré le 16 décembre 2026 (PR 31) pour respecter la règle « pas de navigateur maquillé ». C'est un Chromium ordinaire ; si eBay bloque, pause d'une heure et repli sur l'API Browse." }
+      explication: "Le module <code>puppeteer-extra-plugin-stealth</code> a été retiré le 16 décembre 2026 (PR 31) pour respecter la règle « pas de navigateur maquillé ». C'est un Chromium ordinaire ; si eBay bloque, pause d'une heure et repli sur l'API Browse." },
+    { q: "Situation : tu lances 40 Analyses à la main dans la même journée. Que se passe-t-il pour les tâches de fond ?",
+      choix: ["Rien, elles ont leur propre quota", "Elles ont moins de budget : leur compteur commun grimpe et elles ralentissent (ou s'arrêtent à 4 950)", "Le quota eBay augmente automatiquement"],
+      bonne: 1,
+      explication: "Tous les appels comptent sur la même limite de 5 000 par jour. Les relectures recalculent leur rythme sur le budget restant (<code>ebayCheckGapMs</code>)." }
   ],
   exercices: [
     { type: "commande", titre: "Calculer le rythme des relectures",

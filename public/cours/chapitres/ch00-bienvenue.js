@@ -34,7 +34,19 @@ COURS.chapitre({
   <li><strong>Dans l'ordre</strong> la première fois : les chapitres 1 à 3 posent le vocabulaire utilisé partout ensuite.</li>
   <li><strong>Dans le désordre</strong> ensuite : chaque chapitre précise ce qu'il suppose connu. Utilise la recherche en haut de page.</li>
   <li>Tu peux t'arrêter après le chapitre 2 si tu veux juste la vue d'ensemble.</li>
+  <li>Dès que tu rencontres une commande à taper ou un morceau de code qui te bloque, passe par les deux annexes faites pour ça : <a href="#/terminal">Le terminal : premiers pas</a> et <a href="#/lire-code">Lire le JavaScript de PokéBot</a>. Elles se lisent en 30 à 40 minutes chacune, et tu peux les faire avant le chapitre 3.</li>
 </ul>
+
+<h2>Comment apprendre vraiment</h2>
+<p>Lire ne suffit pas : on croit comprendre, puis on ne sait plus l'expliquer. Voici une méthode simple, qui s'appuie sur les quiz et les exercices à la fin de chaque chapitre.</p>
+<ol>
+  <li><strong>Lis un chapitre</strong>, sans chercher à tout retenir. Note les mots qui t'échappent.</li>
+  <li><strong>Réponds au quiz</strong> sans rouvrir le chapitre. Les erreurs sont utiles : la correction explique et renvoie au passage concerné.</li>
+  <li><strong>Fais au moins un exercice</strong> en cherchant avant d'ouvrir la solution. Écrire ta réponse, même en une phrase, compte plus que la lire.</li>
+  <li><strong>Reviens quelques jours plus tard</strong> sur les questions ratées : c'est ainsi que les connaissances restent.</li>
+  <li><strong>Termine par le bilan</strong> : des situations réelles qui mélangent tous les chapitres.</li>
+</ol>
+<p>Compte environ 20 heures pour tout le cours, étalées sur plusieurs semaines. Un chapitre par séance est un bon rythme.</p>
 
 <h2>Les encadrés</h2>
 <div class="note">Une information utile pour comprendre le reste.</div>
@@ -58,7 +70,8 @@ COURS.chapitre({
 <tr><td>Le cœur du programme</td><td>Serveur, base de données, interface, comptes, calcul de la cote.</td></tr>
 <tr><td>Les données de l'extérieur</td><td>eBay, Vinted, TCGdex, tâches de fond, Discord, comparaison d'images.</td></tr>
 <tr><td>Faire tourner le tout</td><td>Raspberry Pi, Cloudflare, sauvegardes, GitHub, migration vers le PC, dépannage.</td></tr>
-<tr><td>Annexes</td><td>Glossaire.</td></tr>
+<tr><td>Annexes</td><td>Glossaire, le terminal pour débutants, lire le JavaScript de PokéBot.</td></tr>
+<tr><td>Pour finir</td><td>Un bilan avec des mises en situation et une liste de compétences.</td></tr>
 </table>
 
 <details class="quiz"><summary>Petit test : où sont les mots de passe de PokéBot ?</summary>
