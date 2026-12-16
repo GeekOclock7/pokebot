@@ -22,13 +22,13 @@ window.COURS_PLAN = [
   { id: "images",      fichier: "ch12-images.js",      titre: "La comparaison de photos (OpenCV)",     etat: "pret" },
 
   { partie: "Faire tourner le tout" },
-  { id: "raspberry",   fichier: "ch13-raspberry.js",   titre: "Le Raspberry Pi : Linux, systemd et ses limites", etat: "a-venir" },
-  { id: "cloudflare",  fichier: "ch14-cloudflare.js",  titre: "Cloudflare, le tunnel et le réseau",    etat: "a-venir" },
-  { id: "sauvegardes", fichier: "ch15-sauvegardes.js", titre: "Les sauvegardes",                       etat: "a-venir" },
-  { id: "deploiement", fichier: "ch16-deploiement.js", titre: "GitHub, les PR et le déploiement",      etat: "a-venir" },
-  { id: "migration-pc",fichier: "ch17-migration-pc.js",titre: "La migration vers le PC portable Windows", etat: "a-venir" },
-  { id: "depannage",   fichier: "ch18-depannage.js",   titre: "Exploitation et dépannage",             etat: "a-venir" },
+  { id: "raspberry",   fichier: "ch13-raspberry.js",   titre: "Le Raspberry Pi : Linux, systemd et ses limites", etat: "pret" },
+  { id: "cloudflare",  fichier: "ch14-cloudflare.js",  titre: "Cloudflare, le tunnel et le réseau",    etat: "pret" },
+  { id: "sauvegardes", fichier: "ch15-sauvegardes.js", titre: "Les sauvegardes",                       etat: "pret" },
+  { id: "deploiement", fichier: "ch16-deploiement.js", titre: "GitHub, les PR et le déploiement",      etat: "pret" },
+  { id: "migration-pc",fichier: "ch17-migration-pc.js",titre: "La migration vers le PC portable Windows", etat: "pret" },
+  { id: "depannage",   fichier: "ch18-depannage.js",   titre: "Exploitation et dépannage",             etat: "pret" },
 
   { partie: "Annexes" },
-  { id: "glossaire",   fichier: "ch19-glossaire.js",   titre: "Glossaire",                             etat: "a-venir" }
+  { id: "glossaire",   fichier: "ch19-glossaire.js",   titre: "Glossaire",                             etat: "pret" }
 ];

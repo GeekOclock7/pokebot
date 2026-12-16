@@ -3,7 +3,7 @@
 Site statique : `index.html` + `assets/` + `chapitres/`. Chemins relatifs, aucune dépendance externe, aucune requête réseau, marche en double-cliquant sur `index.html` (file://) comme sous `/cours/` d'un serveur.
 
 ## Ajouter un chapitre
-1. Dans `assets/plan.js`, passer l'entrée du chapitre à `etat: "pret"` (id, fichier et titre déjà prévus ; garder l'ordre).
+1. Dans `assets/plan.js`, vérifier que l'entrée du chapitre existe (id, fichier, titre ; garder l'ordre). Le champ `etat` n'est plus déterminant : tout fichier présent est chargé, un fichier absent est grisé.
 2. Créer `chapitres/chNN-slug.js` (nom indiqué dans `plan.js`) :
 
 ```js
