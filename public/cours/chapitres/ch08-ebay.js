@@ -72,11 +72,11 @@ function countEbayApiCall() {
 <h3>Se recaler sur le vrai compteur d'eBay</h3>
 <p>Le compteur maison peut dériver (redémarrage, appels faits par une Analyse manuelle…). Toutes les 30 minutes, <code>syncEbayQuota</code> demande à eBay son propre décompte via l'API <em>Analytics</em> (<code>rate_limit</code>), qui, elle, ne consomme pas le quota Browse. Si l'écart est notable, le compteur local est corrigé et le journal affiche « 📏 Quota eBay recalé ».</p>
 
-<h3>Le plafond des tâches de fond : 4 950… ou 4 850 ?</h3>
+<h3>Le plafond des tâches de fond : 4 950</h3>
 <p>Les tâches automatiques s'arrêtent net un peu avant 5 000, pour garder une réserve aux <strong>Analyses</strong> que tu lances à la main.</p>
 <pre data-source="server.js"><code>// 9 nov. 2026 (choix du user) : 4 950, réserve de 50 pour les Analyses.
 const EBAY_API_DAILY_CAP = 4950;              // tâches de fond coupées ici (limite eBay : 5 000)</code></pre>
-<div class="attention"><strong>Écart non tranché.</strong> Le code dit <strong>4 950</strong> (<code>EBAY_API_DAILY_CAP</code>), mais CLAUDE.md, dans les décisions fixes, dit <strong>4 850</strong>. La passation du 15/12 note l'écart « à clarifier avec l'utilisateur ». Piste d'explication, non confirmée : un commentaire plus ancien du même fichier parle d'une réserve de « 150 derniers appels » pour les Analyses (5 000 − 150 = 4 850), puis le commentaire du 9 novembre passe à une réserve de 50. CLAUDE.md n'aurait alors pas suivi ce changement. C'est le code qui s'applique sur la machine ; c'est à toi de dire lequel des deux est le bon.</div>
+<div class="note"><strong>Valeur confirmée.</strong> C'est bien <strong>4 950</strong> : tu l'as confirmé le 16 décembre 2026. CLAUDE.md disait encore 4 850, un reste de l'ancienne réserve de 150 appels (5 000 − 150) d'avant le 9 novembre ; il a été corrigé.</div>
 <p>Le contrôle est fait par <code>ebayBackgroundQuotaLeft()</code>, appelée en tête de chaque tâche eBay et dans <code>ebayBrowseGet</code>. La page Réglages &gt; Santé des tâches et la ligne « ❤️ en vie » du journal affichent « API eBay n/4950 ».</p>
 
 <h2>Partager le budget entre les tâches</h2>
@@ -122,7 +122,7 @@ function bgRelease(token) {
   <li>d'abord la page « Vendus » d'eBay, ouverte dans Chromium (fonction nommée <code>searchEbayPlaywright</code>, même si c'est Puppeteer qui tourne). Ces visites passent par une file d'attente (<code>ebayAcquire</code>) : une seule à la fois, avec un écart tiré au hasard de 15 à 30 s pour une Analyse manuelle et de 30 à 60 s pour une automatique. Après un blocage par eBay, pause d'une heure ;</li>
   <li>en dernier recours, l'API Browse (<code>searchEbayBrowse</code>), qui ne donne que des annonces en cours.</li>
 </ol>
-<div class="attention"><strong>Écart avec les décisions fixes.</strong> La visite de la page « Vendus » par Chromium utilise les modules <code>puppeteer-extra</code> et <code>puppeteer-extra-plugin-stealth</code> (« furtif »), dont le rôle, d'après le commentaire du code lui-même, est de « contourner la détection eBay ». Or CLAUDE.md interdit le « navigateur maquillé ». Ce chapitre décrit le code tel qu'il est ; c'est à toi de dire s'il faut retirer ce module ou garder cette exception pour les Analyses manuelles.</div>
+<div class="note"><strong>Navigateur ordinaire, sans maquillage.</strong> Jusqu'au 16 décembre 2026, ce Chromium passait par les modules <code>puppeteer-extra</code> et <code>puppeteer-extra-plugin-stealth</code> (« furtif »), faits pour « contourner la détection eBay », ce qui allait contre la règle « pas de navigateur maquillé » de CLAUDE.md. C'était un reste du projet de départ : il a été retiré (PR 31), avec les faux user-agents et le masquage de <code>navigator.webdriver</code>. Chromium lui-même reste, lancé par <code>puppeteer</code> ordinaire. Si eBay bloque la page « Vendus », le code fait une pause d'une heure et passe à l'API Browse, comme avant.</div>
 <p><code>searchEbayBrowse</code> compte ses appels (<code>countEbayApiCall</code>) mais n'est pas bloquée par le plafond des tâches de fond : c'est elle qui utilise la réserve. Les ventes de la cote, elles, viennent de la base (<a href="#/cote">chapitre 7</a>).</p>
 
 <h2>Où sont les réglages et secrets eBay</h2>

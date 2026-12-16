@@ -37,7 +37,7 @@ COURS.chapitre({
 <tr><td><code>express-session</code>, <code>connect-sqlite3</code></td><td>Sessions de connexion, rangées dans <code>sessions.db</code>.</td></tr>
 <tr><td><code>bcryptjs</code></td><td>Stocker les mots de passe de façon irréversible.</td></tr>
 <tr><td><code>axios</code>, <code>cheerio</code></td><td>Appeler des sites/APIs (axios) et lire leurs pages HTML (cheerio).</td></tr>
-<tr><td><code>puppeteer</code> (+ <code>-extra</code>, stealth)</td><td>Piloter un vrai navigateur Chromium sans écran (un peu de lecture eBay).</td></tr>
+<tr><td><code>puppeteer</code></td><td>Piloter un vrai navigateur Chromium sans écran (page « Vendus » d'eBay, repli Vinted, radar de restock). Navigateur ordinaire, sans module « furtif » depuis le 16 décembre 2026.</td></tr>
 <tr><td><code>discord.js</code></td><td>Le bot Discord.</td></tr>
 <tr><td><code>sharp</code>, <code>@techstark/opencv-js</code></td><td>Traitement et comparaison d'images.</td></tr>
 <tr><td><code>dotenv</code></td><td>Charger le fichier <code>.env</code> (secrets).</td></tr>
