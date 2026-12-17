@@ -72,7 +72,8 @@ done
 echo "✅ Code à jour et vérifié ($(git rev-parse --short "$APRES"))"
 
 if ! git diff --quiet "$AVANT" "$APRES" -- deploy/pokebot.service deploy/pokebot-tunnel.service; then
-  echo "⚠️  Les fichiers de service systemd ont changé : relancer bash deploy/install-pi.sh pour les appliquer (ou demander à Claude)."
+  if grep -qi microsoft /proc/version 2>/dev/null; then INSTALL=deploy/wsl/installer-wsl.sh; else INSTALL=deploy/install-pi.sh; fi
+  echo "⚠️  Les fichiers de service systemd ont changé : relancer bash $INSTALL pour les appliquer (ou demander à Claude)."
 fi
 echo "Retour arrière si besoin : git -C ~/pokemon-bot reset --hard $(git rev-parse --short "$AVANT") && sudo systemctl restart pokebot"
 
