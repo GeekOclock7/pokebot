@@ -6,7 +6,8 @@
 #          (sinon : bot Discord en double et Cloudflare qui partage les visites entre le Pi et le PC) ;
 #       2. copie la base (VACUUM INTO, copie propre), la contrôle, et met avec elle tout ce qui
 #          n'est pas sur GitHub : .env, session eBay, sessions de connexion, réglages, témoins ;
-#       3. range le tout dans une seule archive sur la clé USB :
+#       3. range le tout dans une seule archive sur la clé USB (à supprimer une fois la migration
+#          réussie : elle contient le .env, donc les mots de passe et clés) :
 #          /mnt/pokebot-sauvegardes/migration/pokebot-migration-AAAAMMJJ-HHMM.tar.gz
 #          (à défaut de clé, dans ~/migration-pc/), et affiche la commande pour la copier sur le PC.
 #       Les données du Pi ne sont NI modifiées NI effacées : retour arrière possible à tout moment.
@@ -118,9 +119,11 @@ INFO
   echo ""
   echo "✅ Export terminé : $ARCH ($(( $(stat -c %s "$ARCH") / 1048576 )) Mo)"
   echo ""
-  echo "👉 Sur le PC portable, dans PowerShell :"
-  echo "   scp $(whoami)@pokebot.local:$ARCH C:\\pokebot-import\\"
-  echo "   (si pokebot.local ne répond pas : scp $(whoami)@$IP:$ARCH C:\\pokebot-import\\)"
+  echo "👉 Sur le PC portable, dans le terminal Debian :"
+  echo "   scp $(whoami)@$IP:$ARCH ~/"
+  echo "   bash ~/pokemon-bot/deploy/wsl/importer-donnees.sh ~/$(basename "$ARCH")"
+  echo "   Une fois le site vérifié sur le PC, supprime l'archive de la clé (elle contient le .env) :"
+  echo "   rm $ARCH"
   echo "   Retour arrière : bash $APP_DIR/deploy/migration-pi.sh reactiver"
 }
 

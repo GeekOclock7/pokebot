@@ -61,10 +61,31 @@ function usbMounted() {
   }
   const target = USB_DIR.replace(/\/+$/, '');
   try { fs.readdirSync(target); } catch {} // déclenche le montage automatique
+  const m = usbMount();
+  return !!m && m.dir !== '/';
+}
+// Point de montage qui porte USB_DIR (le plus long préfixe). Sur le Pi, c'est la clé elle-même
+// (/mnt/pokebot-sauvegardes) ou « / » si elle est débranchée (carte SD : refusé). Sur le PC
+// portable sous WSL (déc. 2026), USB_DIR est un dossier Windows (/mnt/c/…/OneDrive/…), porté par
+// le montage du lecteur C: (type 9p / drvfs / virtiofs) : accepté.
+function usbMount() {
+  const target = USB_DIR.replace(/\/+$/, '');
   try {
-    return fs.readFileSync('/proc/self/mounts', 'utf8').split('\n')
-      .some(l => { const p = l.split(' '); return p[1] === target && p[2] !== 'autofs'; });
-  } catch { return false; }
+    let best = null;
+    for (const l of fs.readFileSync('/proc/self/mounts', 'utf8').split('\n')) {
+      const p = l.split(' ');
+      if (!p[1] || p[2] === 'autofs') continue;
+      const dir = p[1].replace(/\\040/g, ' ');
+      if ((target === dir || target.startsWith(dir === '/' ? '/' : dir + '/')) && (!best || dir.length > best.dir.length)) best = { dir, type: p[2] };
+    }
+    return best;
+  } catch { return null; }
+}
+// Lecteur Windows vu depuis WSL : SQLite y écrit mal (verrous). La copie est alors préparée sur le
+// disque de Debian, puis seule la version compressée est écrite dans le dossier Windows.
+function onWindowsDrive() {
+  const m = process.platform === 'linux' ? usbMount() : null;
+  return !!m && ['9p', 'drvfs', 'virtiofs'].includes(m.type);
 }
 function freeMo(dir) {
   try { const st = fs.statfsSync(dir); return Math.round(st.bavail * st.bsize / 1048576); } catch { return null; }
@@ -125,7 +146,7 @@ async function copyToUsb() {
   fs.mkdirSync(DEST_ROOT, { recursive: true });
   const day = localDate(now);
   const dir = path.join(DEST_ROOT, day);
-  const tmpDb = path.join(DEST_ROOT, 'en-cours.db');
+  const tmpDb = onWindowsDrive() ? path.join(require('os').tmpdir(), 'pokebot-en-cours.db') : path.join(DEST_ROOT, 'en-cours.db');
   const tmpGz = path.join(DEST_ROOT, 'en-cours.db.gz');
   const dbSize = fs.statSync(DB_FILE).size;
   const free = freeMo(USB_DIR);
