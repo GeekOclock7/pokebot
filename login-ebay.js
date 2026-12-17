@@ -5,7 +5,7 @@
  * le serveur utilise en mode headless — donc une fois connecté ici, le
  * serveur pourra scraper les ventes terminées eBay sans se refaire bloquer.
  *
- * IMPORTANT : arrête le serveur (npm start) avant de lancer ce script —
+ * IMPORTANT : arrête le serveur (Linux : sudo systemctl stop pokebot) avant de lancer ce script —
  * Chrome ne permet pas à deux processus d'utiliser le même profil en même
  * temps. Relance npm start une fois terminé.
  *
@@ -16,8 +16,11 @@ const puppeteer = require('puppeteer');
 const path = require('path');
 const fs = require('fs');
 const readline = require('readline');
+try { require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true }); } catch {}
 
 function findChrome() {
+  // Linux (Pi, Debian sous WSL) : le Chromium du système, comme le serveur
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
   const cacheRoot = path.join(process.env.USERPROFILE || process.env.HOME || '', '.cache', 'puppeteer', 'chrome');
   if (fs.existsSync(cacheRoot)) {
     const versions = fs.readdirSync(cacheRoot).filter(d => d.startsWith('win64-') && !d.endsWith('.zip'));
@@ -32,7 +35,7 @@ function findChrome() {
     path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe'),
   ];
   for (const p of systemPaths) if (fs.existsSync(p)) return p;
-  return null;
+  return ['/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => fs.existsSync(p)) || null;
 }
 
 function waitForEnter(question) {
@@ -44,7 +47,7 @@ function waitForEnter(question) {
   const userDataDir = path.join(__dirname, '.puppeteer-profile');
   const executablePath = findChrome();
   if (!executablePath) {
-    console.error('❌ Chrome introuvable. Lance d\'abord "npm start" une fois pour que Puppeteer télécharge Chrome.');
+    console.error('❌ Chrome introuvable. Sous Linux : sudo apt install chromium. Sous Windows : lance d\'abord "npm start" une fois.');
     process.exit(1);
   }
 
@@ -66,5 +69,5 @@ function waitForEnter(question) {
   await waitForEnter('Appuie sur Entrée ici une fois connecté (et la page eBay chargée) pour fermer la fenêtre… ');
 
   await browser.close();
-  console.log('✅ Session enregistrée. Tu peux relancer "npm start".');
+  console.log(process.platform === 'linux' ? '✅ Session enregistrée. Relance PokéBot : sudo systemctl start pokebot' : '✅ Session enregistrée. Tu peux relancer "npm start".');
 })().catch(e => { console.error('❌ Erreur :', e.message); process.exit(1); });
