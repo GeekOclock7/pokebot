@@ -662,6 +662,7 @@ const dbGet = (sql, p=[]) => new Promise((res,rej) => db.get(sql, p, (e,r) => e 
 // Calculée à partir des seules ventes eBay stockées dans sold_items (voir cote.js).
 const { computeCote, coteHistory, verdictFor, detectGrade, variantOf, variantFromAspects, listingVariant, NON_HOLO, estimateBefore, VARIANTS, parseSoldDate, sameCard, sameCardMatcher, firstNameWord, splitNumber, normName, conditionFromText } = require('./cote');
 const { imageSimilarity } = require('./image-match');
+const { createShopFilter } = require('./boutiques');
 const { getCardmarketPrice, getCardImageUrl, existsInFrench, getCardVariants } = require('./cardmarket');
 const loadSoldRowsForCote = () => dbAll(
   `SELECT card_name, card_number, title, price, sold_date, created_at, source, condition, manual, link, variant, offer FROM sold_items
@@ -3887,7 +3888,10 @@ db.run(`ALTER TABLE tracked_listings ADD COLUMN gone_suspect INTEGER`, () =>
 db.run(`ALTER TABLE tracked_listings ADD COLUMN sweep_miss INTEGER`, () => {});
 // source : 'vinted' | 'ebay' ; status : active | sold | gone | unsold | expired
 
-const LISTING_MAX_AGE_MS = 60 * 86400000;     // suivi abandonné après 60 jours
+const LISTING_MAX_AGE_MS = 60 * 86400000;     // Vinted : suivi abandonné 60 jours après la découverte
+// eBay : abandonné après 60 jours sans être revue en ligne. 22 déc. 2026 : la règle comptait depuis la
+// découverte, donc les ~88 000 annonces du premier repérage (20 oct.) sortaient du suivi vers le 19 déc.
+// alors que la plupart étaient toujours en vente.
 // Tout est étalé sur la journée, une requête à la fois (Raspberry Pi 3 + quota de
 // l'API eBay de 5 000 appels/jour) :
 //   recherches eBay ≤ 576/j + lectures d'annonces au rythme calculé par ebayCheckGapMs()
@@ -3998,6 +4002,8 @@ function withDbTransaction(fn) {
 
 const ddmmyyyy = ms => { const d = new Date(ms); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
 
+// Une annonce eBay sortie du suivi (expirée, ou retirée pendant les congés d'une boutique) y revient
+// dès qu'une recherche la montre de nouveau en ligne.
 async function upsertListing(l) {
   const now = Date.now();
   // Réimpression désignée par le titre : rangée sous la réimpression ; cas douteux : ignorée
@@ -4012,8 +4018,9 @@ async function upsertListing(l) {
        bid_count = excluded.bid_count, end_time = excluded.end_time, last_seen = excluded.last_seen,
        condition = COALESCE(excluded.condition, tracked_listings.condition),
        prio = MAX(tracked_listings.prio, excluded.prio),
-       gone_suspect = NULL, sweep_miss = NULL
-     WHERE tracked_listings.status = 'active'`,
+       gone_suspect = NULL, sweep_miss = NULL, status = 'active'
+     WHERE tracked_listings.status = 'active'
+        OR (tracked_listings.source = 'ebay' AND tracked_listings.status IN ('expired', 'gone'))`,
     [l.source, l.listingId, l.cardName, l.cardNumber || '', l.title, l.price, l.currency || '€', l.url, l.image || null,
      l.bidCount ?? null, l.endTime ?? null, now, now, l.condition || null, l.prio ?? 1]
   );
@@ -4181,7 +4188,9 @@ async function checkVintedSales() {
     // Écriture faite toutes les 40 s avant ; toutes les 10 min suffisent (annonces de plusieurs mois)
     if (now - _vintedExpireAt > 10 * 60000) {
       _vintedExpireAt = now;
-      await dbRun(`UPDATE tracked_listings SET status = 'expired' WHERE status = 'active' AND first_seen < ?`, [now - LISTING_MAX_AGE_MS]);
+      const limit = now - LISTING_MAX_AGE_MS;
+      await dbRun(`UPDATE tracked_listings SET status = 'expired' WHERE status = 'active' AND first_seen < ?
+                   AND (source != 'ebay' OR MAX(COALESCE(last_seen, 0), COALESCE(checked_at, 0)) < ?)`, [limit, limit]);
     }
     let row = await dbGet(
       `SELECT * FROM tracked_listings ${_idxReady.vintedCheck ? 'INDEXED BY idx_tl_vinted_check' : ''} WHERE source = 'vinted' AND status = 'active'
@@ -4240,6 +4249,20 @@ async function ebayBrowseGet(apiPath, params = null) {
 // de plus de 6 h. La Browse API donne, même après la fin d'une annonce, la quantité
 // vendue (estimatedSoldQuantity) : c'est ce qui permet de savoir si elle a été vendue.
 const _ebayCardLastScan = new Map(); // "nom|numéro" -> date du dernier relevé
+// Cartes suivies : achats immédiats vus au relevé précédent (id -> relevés de suite où l'annonce manque).
+// Absente de 2 relevés complets de suite (≈ 4 h) : relue aussitôt, sans attendre le balayage de sa série.
+const _ebayCardSeen = new Map(); // "nom|numéro" -> Map(listing_id -> absences)
+async function queueVanishedFromCardScan(key, items, total) {
+  if (total > 200) { _ebayCardSeen.delete(key); return; } // relevé incomplet : une absence ne prouve rien
+  const seen = new Map(items.filter(it => !(it.buyingOptions || []).includes('AUCTION')).map(it => [it.itemId, 0]));
+  for (const [id, misses] of _ebayCardSeen.get(key) || []) {
+    if (seen.has(id)) continue;
+    if (misses === 0) { seen.set(id, 1); continue; }
+    const row = await dbGet(`SELECT id FROM tracked_listings WHERE source = 'ebay' AND listing_id = ? AND status = 'active'`, [id]);
+    if (row && _ebaySingleQueue.length < 500 && !_ebaySingleQueue.includes(row.id)) _ebaySingleQueue.push(row.id);
+  }
+  _ebayCardSeen.set(key, seen);
+}
 let _ebayListingScanning = false;
 async function scanNextEbayCard() {
   if (_ebayListingScanning || _ebayBgBusy || !EBAY_CLIENT_ID || !ebayBackgroundQuotaLeft()) return;
@@ -4272,6 +4295,7 @@ async function scanNextEbayCard() {
         price, currency: '€', url: `https://www.ebay.fr/itm/${itemNum}`, image: it.image?.imageUrl,
         bidCount: isAuction ? (it.bidCount || 0) : null, endTime: isAuction ? (Date.parse(it.itemEndDate) || null) : null });
     }
+    await queueVanishedFromCardScan(c.key, items, data.total || 0);
   } catch (e) { console.error('relevé annonces eBay:', e.response?.status || e.message); }
   finally { _ebayListingScanning = false; bgRelease(lock); _lastEbayWorkAt = Date.now(); }
 }
@@ -5003,6 +5027,48 @@ async function applyFixedPriceState(row, st) {
   return res;
 }
 const SUSPECT_CONFIRM_MS = 30 * 3600000; // disparue relue sans confirmation au bout de 30 h
+// Disparues prêtes à relire, gardées en mémoire et rechargées toutes les 10 min (voir boutiques.js)
+const SUSPECT_LIST_MS = 10 * 60000;
+let _shopFilter = null;
+let _suspects = { at: 0, rows: [] };
+async function loadSuspects(now) {
+  if (!_shopFilter) {
+    // Au démarrage : reprend les relectures des 7 derniers jours
+    const filter = createShopFilter();
+    const past = await dbAll(`SELECT listing_id, title, status, checked_at FROM tracked_listings
+                              WHERE source = 'ebay' AND end_time IS NULL AND status IN ('gone', 'sold', 'unsold')
+                              AND sweep_seen IS NOT NULL AND checked_at > ? ORDER BY checked_at`, [now - 7 * 86400000]);
+    for (const r of past) filter.record(r, r.status, r.checked_at);
+    _shopFilter = filter;
+  }
+  if (now - _suspects.at > SUSPECT_LIST_MS) {
+    // « +status » : SQLite passe par l'index partiel idx_tl_gone_suspect et non par l'index
+    // status/end_time (260 000 lignes triées)
+    const rows = await dbAll(`SELECT id, listing_id, title FROM tracked_listings WHERE gone_suspect IS NOT NULL AND +status = 'active'
+                              AND +end_time IS NULL AND (sweep_miss >= 2 OR gone_suspect < ?) ORDER BY prio DESC, gone_suspect`,
+                             [now - SUSPECT_CONFIRM_MS]);
+    _suspects = { at: now, rows };
+  }
+}
+// Prochaine disparue à relire. paused = true : celles des boutiques en pause (quand il n'y a rien de mieux à lire)
+async function nextSuspect(now, paused = false) {
+  await loadSuspects(now);
+  for (;;) {
+    const i = _suspects.rows.findIndex(r => _shopFilter.isPaused(r, now) === paused);
+    if (i < 0) return null;
+    const [{ id }] = _suspects.rows.splice(i, 1);
+    // Revue en ligne ou déjà traitée depuis le chargement de la liste : suivante
+    const row = await dbGet(`SELECT * FROM tracked_listings WHERE id = ? AND status = 'active' AND gone_suspect IS NOT NULL`, [id]);
+    if (row) return row;
+  }
+}
+// Annonces eBay sorties du suivi à tort par l'ancienne règle des 60 jours (voir LISTING_MAX_AGE_MS) : remises
+// en « disparue à confirmer ». Le prochain balayage de leur série les remet en ligne, ou elles sont relues
+// (vendues entre-temps ?). Sans effet ensuite : avec la nouvelle règle, une expirée n'a pas été vue depuis 60 jours.
+setTimeout(() => dbRun(`UPDATE tracked_listings SET status = 'active', gone_suspect = ?, sweep_miss = 1
+                        WHERE source = 'ebay' AND status = 'expired' AND end_time IS NULL AND last_seen > ?`, [Date.now(), Date.now() - 10 * 86400000])
+  .then(r => { if (r.changes) console.log(`🧹 Suivi eBay : ${r.changes} annonce(s) sortie(s) à tort au bout de 60 jours, remise(s) en suivi`); })
+  .catch(e => console.error('reprise des expirées:', e.message)), 60000);
 let _sweepReadStats = { day: '', reads: 0 };
 function countSweepRead(kind) {
   const day = new Date().toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
@@ -5047,10 +5113,7 @@ async function checkNextEbaySale() {
     // rebalayée). Une annonce revue entre-temps sort de la file (upsertListing). La date de vente
     // vient de la fiche eBay (fin de l'annonce) : ce délai ne la fausse pas.
     if (!single) {
-      // « +status » : SQLite passe par l'index partiel idx_tl_gone_suspect (< 1 ms) et non par l'index
-      // status/end_time (260 000 lignes triées à chaque lecture, ~50 ms sur PC, bien plus sur le Pi)
-      single = await dbGet(`SELECT * FROM tracked_listings WHERE gone_suspect IS NOT NULL AND +status = 'active' AND +end_time IS NULL
-                            AND (sweep_miss >= 2 OR gone_suspect < ?) ORDER BY gone_suspect LIMIT 1`, [now - SUSPECT_CONFIRM_MS]);
+      single = await nextSuspect(now);
       singleKind = single ? 'disparue' : null;
     }
     if (single) {
@@ -5072,7 +5135,7 @@ async function checkNextEbaySale() {
         }
       } else {
         const kind = await applyFixedPriceState(single, st);
-        if (singleKind === 'disparue') countSweepRead(kind);
+        if (singleKind === 'disparue') { _shopFilter.record(single, kind); countSweepRead(kind); }
       }
       return;
     }
@@ -5088,6 +5151,16 @@ async function checkNextEbaySale() {
                                           WHERE source = 'ebay' AND status = 'active' AND end_time IS NULL AND prio = 0
                                           AND avail_qty > 1 AND checked_at < ? ORDER BY checked_at LIMIT ?`,
                                          [now - EBAY_MULTI_QTY_RECHECK_MS, EBAY_BATCH_SIZE]);
+    // Disparues des boutiques en pause : seulement quand le quota n'a rien de plus utile à lire
+    if (!rows.length) {
+      const row = await nextSuspect(now, true);
+      if (row) {
+        const st = await ebayItemState(row).finally(() => bgRelease(lock));
+        const kind = await applyFixedPriceState(row, st);
+        _shopFilter.record(row, kind); countSweepRead(kind);
+        return;
+      }
+    }
     if (!rows.length) rows = await dbAll(`SELECT * FROM tracked_listings WHERE source = 'ebay' AND status = 'active' AND end_time IS NULL AND prio = 0
                                           AND (checked_at IS NULL OR checked_at < ?) AND COALESCE(sweep_seen, 0) < ?
                                           ORDER BY COALESCE(checked_at, first_seen) LIMIT ?`,
@@ -7028,9 +7101,12 @@ async function rotationStats() {
   const q = await dbGet(`SELECT COUNT(*) AS n, SUM(sweep_miss >= 2 OR gone_suspect < ?) AS ready FROM tracked_listings
                          WHERE gone_suspect IS NOT NULL AND +status = 'active' AND +end_time IS NULL`, [Date.now() - SUSPECT_CONFIRM_MS]);
   const a = await dbGet(`SELECT SUM(last_auction_scan > ?) AS done FROM auto_series_sets`, [Date.now() - AUCTION_PASS_EVERY_MS]);
+  await loadSuspects(Date.now());
+  const suspectsPaused = _suspects.rows.filter(x => _shopFilter.isPaused(x)).length;
+  const toRead = Math.max(0, (q?.ready || 0) - suspectsPaused);
   const data = { fixed: r?.fixed || 0, read24: r?.read24 || 0, swept3: r?.swept3 || 0, sold24: r?.sold24 || 0,
-                 suspects: q?.n || 0, suspectsReady: q?.ready || 0,
-                 queueDays: r?.read24 && q?.ready ? Math.round(q.ready / r.read24 * 10) / 10 : 0,
+                 suspects: q?.n || 0, suspectsReady: q?.ready || 0, suspectsPaused,
+                 queueDays: r?.read24 && toRead ? Math.round(toRead / r.read24 * 10) / 10 : 0,
                  cycleDays: r?.read24 ? Math.round((r.fixed || 0) / r.read24) : null,
                  auctionSets: _auctionPassSets, auctionDone: Math.min(a?.done || 0, _auctionPassSets) };
   _rotationStatsCache = { at: Date.now(), data };
