@@ -3884,7 +3884,10 @@ db.run(`ALTER TABLE tracked_listings ADD COLUMN condition TEXT`, () => {});
 // prio : 1 = carte du Suivi / alerte / Analyse, 0 = annonce trouvée par le repérage des séries
 db.run(`ALTER TABLE tracked_listings ADD COLUMN prio INTEGER DEFAULT 1`, () => {});
 // Vinted : date du premier relevé « achat impossible » sans badge Vendu (règle des 24 h)
-db.run(`ALTER TABLE tracked_listings ADD COLUMN nobuy_since INTEGER`, () => {});
+db.run(`ALTER TABLE tracked_listings ADD COLUMN nobuy_since INTEGER`, () => {
+  db.run(`CREATE INDEX IF NOT EXISTS idx_tl_vinted_nobuy ON tracked_listings (nobuy_since)
+          WHERE source = 'vinted' AND status = 'active' AND nobuy_since IS NOT NULL`, () => {});
+});
 // manual = 1 : vente écartée par les contrôles puis incluse à la main (Ventes détectées)
 db.run(`ALTER TABLE tracked_listings ADD COLUMN manual INTEGER DEFAULT 0`, () => {});
 // 9 nov. 2026 : sold_qty = dernière quantité vendue lue (annonces à plusieurs exemplaires) ;
@@ -4202,7 +4205,12 @@ async function checkVintedSales() {
       await dbRun(`UPDATE tracked_listings SET status = 'expired' WHERE status = 'active' AND first_seen < ?
                    AND (source != 'ebay' OR MAX(COALESCE(last_seen, 0), COALESCE(checked_at, 0)) < ?)`, [limit, limit]);
     }
+    // Vente probable vue il y a plus de 24 h : relue d'abord pour la confirmer, sans attendre le tour
+    // complet (~6 jours à 30 000 annonces, 22 déc. 2026)
     let row = await dbGet(
+      `SELECT * FROM tracked_listings WHERE source = 'vinted' AND status = 'active' AND nobuy_since IS NOT NULL
+       AND nobuy_since < ? AND checked_at < ? ORDER BY nobuy_since LIMIT 1`, [now - 24 * 3600000, now - VINTED_RECHECK_MS]);
+    if (!row) row = await dbGet(
       `SELECT * FROM tracked_listings ${_idxReady.vintedCheck ? 'INDEXED BY idx_tl_vinted_check' : ''} WHERE source = 'vinted' AND status = 'active'
        AND (checked_at IS NULL OR checked_at < ?) AND first_seen < ?
        ORDER BY checked_at IS NOT NULL, checked_at LIMIT 1`, [now - VINTED_RECHECK_MS, now - VINTED_RECHECK_MS]);
@@ -4870,11 +4878,11 @@ setTimeout(scheduleVintedScan, 4 * 60000); // décalé du relevé eBay
 // semaine (~50 recherches/jour). Plafond d'annonces Vinted suivies : la revérification (1 toutes les
 // 10 à 25 s, soit ~4 900/jour) les relit chacune à tour de rôle. 12 déc. 2026 : 4 000 → 5 500 avec
 // le passage de 40 à 30 s (demande du user : le plafond de 4 000 était atteint, tournée à l'arrêt).
-// 22 déc. 2026 : 5 500 → 8 000 avec le passage à 20 s (PC portable à la place du Pi), puis 16 000 à la
-// demande du user (plus d'annonces) : chacune est alors relue tous les ~3 jours.
+// 22 déc. 2026 : 5 500 → 8 000 avec le passage à 20 s (PC portable à la place du Pi), puis 30 000 à la
+// demande du user (plus d'annonces) : chacune est alors relue tous les ~6 jours.
 const VINTED_SERIES_RECENT_MS = 86400000;
 const VINTED_SERIES_OLD_MS = 7 * 86400000;
-const VINTED_MAX_ACTIVE = 16000;
+const VINTED_MAX_ACTIVE = 30000;
 db.run(`ALTER TABLE auto_series_sets ADD COLUMN last_vinted_scan INTEGER`, () => {});
 async function scanNextVintedSeries() {
   if (!loadSeriesAuto().enabled) return false;
@@ -4919,7 +4927,7 @@ async function scanNextVintedSeries() {
 // Ordre : la carte la plus en retard. Rythme visé : séries de moins d'un an chaque semaine, plus
 // anciennes chaque mois ; une carte qui a déjà une cote fiable (≥ 5 ventes) deux fois moins souvent.
 // ~20 000 cartes : un tour complet du catalogue prend ~2 semaines (~3 mois à 5 min), les séries récentes
-// passent en premier. Rien en rafale, pas de Chromium (page HTTP), arrêt si 16 000 annonces Vinted déjà suivies.
+// passent en premier. Rien en rafale, pas de Chromium (page HTTP), arrêt si 30 000 annonces Vinted déjà suivies.
 const VINTED_CATALOG_RECENT_DAYS = 7, VINTED_CATALOG_OLD_DAYS = 30, VINTED_CATALOG_RELIABLE_FACTOR = 2;
 // Carte jamais cherchée : comptée « 2 fois en retard » (et non infiniment), pour que les séries récentes
 // déjà vues repassent toutes les ~2 semaines pendant le premier tour du catalogue au lieu d'attendre 3 mois.
@@ -7594,6 +7602,7 @@ app.get('/api/goals/:id/prices', requireAdmin, async (req, res) => {
 // 9 déc. 2026 : + accessoires (« Pochette 3x3 9-Sections Insert », sleeves, toploader, protège-cartes)
 const OVERSIZE_RE = /\b(jumbo|oversized?|g[ée]ante?s?|pochettes?|classeurs?|portfolio|binder|compartiments?|\d+\s*poches|estampe|affiche|affichage|poster|playmat|sleeves?|inserts?|toploaders?|top\s?loaders?|prot[eè]ge[\s-]?cartes?|\d+[\s-]?sections?)\b/i;
 const LISTING_FRESH_MS = 7 * 86400000;
+const VINTED_LISTING_FRESH_MS = 10 * 86400000; // Vinted : un tour de vérification peut prendre ~6 jours
 async function activeListingsForCard(c, variant) {
   const num = String(c.card_number || '').toLowerCase().split('/')[0].trim().replace(/^0+/, '');
   if (!num) return [];
@@ -7603,10 +7612,10 @@ async function activeListingsForCard(c, variant) {
                             AND lower(ltrim(trim(substr(card_number, 1, instr(card_number || '/', '/') - 1)), '0')) = ?`, [num]);
   const seg = variant ? (VARIANT_CHOICES.includes(variant) ? variant : goalVariantSegment(variant)) : null;
   const nonHolo = c.nonHolo ?? isNonHoloCatalogCard(c.set_id, c.card_number);
-  const fresh = Date.now() - LISTING_FRESH_MS;
+  const now = Date.now();
   return rows.filter(r => sameCard(r.card_name, r.card_number, c.card_name, c.card_number, r.title) && !detectGrade(r.title || '')
     && isUsableSale(r.title || '') && !OVERSIZE_RE.test(r.title || '')
-    && Math.max(r.last_seen || 0, r.checked_at || 0) >= fresh
+    && Math.max(r.last_seen || 0, r.checked_at || 0) >= now - (r.source === 'vinted' ? VINTED_LISTING_FRESH_MS : LISTING_FRESH_MS)
     && (!seg || listingVariant(r.title || '', { nonHolo }) === seg)
     // 9 déc. 2026 : carte abîmée (« Poor », « Played »…) pas proposée comme affaire face à la cote Near Mint
     && (seg === 'Abîmées' || require('./cote').conditionGroup(r.condition || conditionFromText(r.title || '')) !== 'low'));
