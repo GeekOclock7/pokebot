@@ -2319,6 +2319,7 @@ async function isForeignVintedItem(it) {
 async function checkVintedItemLight(url) {
   const { status, ld, url: finalUrl, soldBadge, canBuy, reserved, hidden } = await fetchVintedLd(url);
   if ([404, 410].includes(status)) return 'removed';
+  if ([403, 429].includes(status)) return 'blocked'; // Vinted refuse : on lève le pied (voir checkVintedSales)
   if (soldBadge) return 'sold'; // badge « Vendu » affiché sur l'annonce
   // Achat impossible sans badge (vente probable, mais aussi possible : vendeur absent, annonce
   // bloquée…) : vendue seulement si c'est encore le cas 24 h plus tard (voir checkVintedSales)
@@ -3894,7 +3895,7 @@ const LISTING_MAX_AGE_MS = 60 * 86400000;     // suivi abandonné après 60 jour
 //   une seule requête de fond à la fois, et arrêt net à EBAY_API_DAILY_CAP
 //   (les Analyses manuelles gardent les 150 derniers appels)
 const VINTED_RECHECK_MS = 12 * 3600000;       // chaque annonce Vinted vérifiée 2 fois/jour (19 oct. 2026 : plus de ventes)
-const VINTED_CHECK_EVERY_MS = 30 * 1000;      // 1 vérification Vinted toutes les 30 s (requête légère, ≈ 2 900/jour ; 40 s avant le 12 déc. 2026)
+const VINTED_CHECK_EVERY_MS = 20 * 1000;      // 1 vérification Vinted toutes les 20 s (requête légère, ≈ 4 300/jour ; 30 s avant le 22 déc. 2026)
 const EBAY_CARD_RESCAN_MS = 2 * 3600000;      // chaque carte relevée au plus toutes les 2 h
 const EBAY_SCAN_EVERY_MS = 150 * 1000;        // 1 recherche eBay (1 carte) toutes les 2 min 30
 const EBAY_FIXED_RECHECK_MS = 12 * 3600000;   // achat immédiat d'une carte suivie (Suivi, alerte) : relu 2 fois/jour
@@ -4167,9 +4168,13 @@ function withTimeout(promise, ms, label) {
 // en même temps qu'une recherche de la veille Vinted (un seul Chromium à la fois).
 let _vintedSalesChecking = false;
 let _vintedExpireAt = 0;
+// Au rythme d'une lecture toutes les 20 s, un refus de Vinted (403/429) arrête les vérifications 1 h
+// au lieu d'insister.
+const VINTED_BLOCK_PAUSE_MS = 60 * 60_000;
+let _vintedPausedUntil = 0;
 async function checkVintedSales() {
   // Lecture légère par requête HTTP (19 oct. 2026) : plus besoin d'attendre Chromium
-  if (_vintedSalesChecking) return;
+  if (_vintedSalesChecking || Date.now() < _vintedPausedUntil) return;
   _vintedSalesChecking = true;
   try {
     const now = Date.now();
@@ -4187,6 +4192,13 @@ async function checkVintedSales() {
     _vintedPagePrice.delete(row.url);
     const status = await withTimeout(checkVintedItemLight(row.url), 45000, 'vérif Vinted').catch(() => null);
     console.log(`🧾 Vérif Vinted "${row.card_name}" : ${status || 'échec'}`);
+    if (status === 'blocked') {
+      // Annonce non lue : elle garde sa place dans la file
+      await dbRun('UPDATE tracked_listings SET checked_at = ? WHERE id = ?', [row.checked_at, row.id]);
+      _vintedPausedUntil = Date.now() + VINTED_BLOCK_PAUSE_MS;
+      console.error('⚠️ Vinted refuse les vérifications (403/429) : pause de 1 h');
+      return;
+    }
     if (status) row = await refreshVintedRowPrice(row);
     if (status === 'sold') await recordListingSale(row, row.price, Date.now(), 'vinted'); // description lue par fetchVintedLd
     else if (status === 'maybe-sold') {
@@ -4805,11 +4817,12 @@ setTimeout(() => setInterval(healthTask('vinted-cards', scanNextVintedCard), VIN
 // porte le numéro de la carte sont rattachées (mêmes règles que eBay) et suivies jusqu'à la vente par
 // la revérification Vinted existante. Séries de moins d'un an : chaque jour ; plus anciennes : chaque
 // semaine (~50 recherches/jour). Plafond d'annonces Vinted suivies : la revérification (1 toutes les
-// 30 s, soit ~2 880/jour) doit pouvoir relire chacune en ~2 jours. 12 déc. 2026 : 4 000 → 5 500 avec
+// 20 s, soit ~4 320/jour) doit pouvoir relire chacune en ~2 jours. 12 déc. 2026 : 4 000 → 5 500 avec
 // le passage de 40 à 30 s (demande du user : le plafond de 4 000 était atteint, tournée à l'arrêt).
+// 22 déc. 2026 : 5 500 → 8 000 avec le passage à 20 s (PC portable à la place du Pi).
 const VINTED_SERIES_RECENT_MS = 86400000;
 const VINTED_SERIES_OLD_MS = 7 * 86400000;
-const VINTED_MAX_ACTIVE = 5500;
+const VINTED_MAX_ACTIVE = 8000;
 db.run(`ALTER TABLE auto_series_sets ADD COLUMN last_vinted_scan INTEGER`, () => {});
 async function scanNextVintedSeries() {
   if (!loadSeriesAuto().enabled) return false;
@@ -4855,7 +4868,7 @@ async function scanNextVintedSeries() {
 // Ordre : la carte la plus en retard. Rythme visé : séries de moins d'un an chaque semaine, plus
 // anciennes chaque mois ; une carte qui a déjà une cote fiable (≥ 5 ventes) deux fois moins souvent.
 // ~20 000 cartes à ~240/jour : un tour complet du catalogue prend ~3 mois, les séries récentes passent
-// en premier. Rien en rafale, pas de Chromium (page HTTP), arrêt si 5 500 annonces Vinted déjà suivies.
+// en premier. Rien en rafale, pas de Chromium (page HTTP), arrêt si 8 000 annonces Vinted déjà suivies.
 const VINTED_CATALOG_RECENT_DAYS = 7, VINTED_CATALOG_OLD_DAYS = 30, VINTED_CATALOG_RELIABLE_FACTOR = 2;
 // Carte jamais cherchée : comptée « 2 fois en retard » (et non infiniment), pour que les séries récentes
 // déjà vues repassent toutes les ~2 semaines pendant le premier tour du catalogue au lieu d'attendre 3 mois.
