@@ -89,6 +89,7 @@ flowchart LR
 server.js             API Express, tâches de fond, bot Discord
 cote.js               moteur de cote (médiane robuste, variantes, gradées, courbe)
 image-match.js        comparaison d'images (OpenCV.js + sharp)
+boutiques.js          relectures eBay : boutiques qui retirent tout leur stock
 cardmarket.js         guide des prix CardMarket via TCGdex (comparaison)
 reprints.json         table des réimpressions
 set-export.js         export d'une série (images + CSV)
