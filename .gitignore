@@ -20,6 +20,7 @@ tracking-restauration.json
 config.json
 ebay-cache.json
 ebay-quota.json
+vinted-pause.json
 
 # Sauvegardes et journaux
 backup/
