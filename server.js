@@ -3929,7 +3929,7 @@ const LISTING_MAX_AGE_MS = 60 * 86400000;     // Vinted : suivi abandonné 60 jo
 //   une seule requête de fond à la fois, et arrêt net à EBAY_API_DAILY_CAP
 //   (les Analyses manuelles gardent les 150 derniers appels)
 const VINTED_RECHECK_MS = 12 * 3600000;       // chaque annonce Vinted vérifiée 2 fois/jour (19 oct. 2026 : plus de ventes)
-const VINTED_CHECK_EVERY_MS = 30 * 1000;      // 1 vérification Vinted toutes les 30 s (≈ 2 900/jour). 10 à 25 s du 22 au 24 déc. 2026 : Vinted refusait tout
+const VINTED_CHECK_MIN_MS = 30 * 1000, VINTED_CHECK_MAX_MS = 40 * 1000; // 1 vérification Vinted toutes les 30 à 40 s (≈ 2 500/jour). 10 à 25 s du 22 au 24 déc. 2026 : Vinted refusait tout
 const EBAY_CARD_RESCAN_MS = 2 * 3600000;      // chaque carte relevée au plus toutes les 2 h
 const EBAY_SCAN_EVERY_MS = 150 * 1000;        // 1 recherche eBay (1 carte) toutes les 2 min 30
 const EBAY_FIXED_RECHECK_MS = 12 * 3600000;   // achat immédiat d'une carte suivie (Suivi, alerte) : relu 2 fois/jour
@@ -4219,7 +4219,7 @@ async function checkVintedSales() {
                    AND (source != 'ebay' OR MAX(COALESCE(last_seen, 0), COALESCE(checked_at, 0)) < ?)`, [limit, limit]);
     }
     // Vente probable vue il y a plus de 24 h : relue d'abord pour la confirmer, sans attendre le tour
-    // complet (~10 jours à 30 000 annonces)
+    // complet (~12 jours à 30 000 annonces)
     let row = await dbGet(
       `SELECT * FROM tracked_listings WHERE source = 'vinted' AND status = 'active' AND nobuy_since IS NOT NULL
        AND nobuy_since < ? AND checked_at < ? ORDER BY nobuy_since LIMIT 1`, [now - 24 * 3600000, now - VINTED_RECHECK_MS]);
@@ -4253,7 +4253,15 @@ async function checkVintedSales() {
   } catch (e) { console.error('checkVintedSales:', e.message); }
   finally { _vintedSalesChecking = false; }
 }
-setInterval(healthTask('vinted-sales', checkVintedSales), VINTED_CHECK_EVERY_MS);
+// Relance une tâche en boucle : le délai, tiré entre min et max, part de la fin du passage précédent
+function repeatWithVariation(task, minMs, maxMs) {
+  setTimeout(async () => {
+    try { await task(); }
+    catch (e) { console.error('tâche Vinted:', e.message); }
+    finally { repeatWithVariation(task, minMs, maxMs); }
+  }, minMs + Math.random() * (maxMs - minMs));
+}
+repeatWithVariation(healthTask('vinted-sales', checkVintedSales), VINTED_CHECK_MIN_MS, VINTED_CHECK_MAX_MS);
 
 // Cartes suivies = Suivi + alertes Vinted (sans doublon). Les cartes analysées ne sont plus
 // surveillées à part (séries automatiques).
@@ -4837,7 +4845,7 @@ setInterval(postNewPublicLink, 60 * 1000);
 // Discord, juste pour l'historique de ventes. UNE recherche toutes les 5 min au plus,
 // chaque carte au plus une fois par 24 h, jamais pendant un autre travail Chromium.
 // Les cartes qui ont une alerte Vinted sont déjà lues par checkVintedWatches().
-const VINTED_SCAN_EVERY_MS = 5 * 60000; // 30 s à 1 min 10 du 22 au 24 déc. 2026 : Vinted refusait tout
+const VINTED_SCAN_MIN_MS = 5 * 60000, VINTED_SCAN_MAX_MS = 6.5 * 60000; // 30 s à 1 min 10 du 22 au 24 déc. 2026 : Vinted refusait tout
 const VINTED_CARD_RESCAN_MS = 12 * 3600000;
 const _vintedCardLastScan = new Map(); // "nom|numéro" -> date du dernier relevé
 let _vintedCardScanning = false;
@@ -4861,7 +4869,7 @@ async function scanNextVintedCard() {
   } catch (e) { console.error('relevé annonces Vinted:', e.message); }
   finally { _vintedCardScanning = false; }
 }
-setTimeout(() => setInterval(healthTask('vinted-cards', scanNextVintedCard), VINTED_SCAN_EVERY_MS), 4 * 60000); // décalé du relevé eBay
+setTimeout(() => repeatWithVariation(healthTask('vinted-cards', scanNextVintedCard), VINTED_SCAN_MIN_MS, VINTED_SCAN_MAX_MS), 4 * 60000); // décalé du relevé eBay
 
 // ── REPÉRAGE VINTED PAR SÉRIE (22 nov. 2026) ──────────────────────────────────────────────
 // Jusqu'ici Vinted ne cherchait que les cartes suivies (une poignée) : ~20 nouvelles annonces par
@@ -4871,11 +4879,11 @@ setTimeout(() => setInterval(healthTask('vinted-cards', scanNextVintedCard), VIN
 // porte le numéro de la carte sont rattachées (mêmes règles que eBay) et suivies jusqu'à la vente par
 // la revérification Vinted existante. Séries de moins d'un an : chaque jour ; plus anciennes : chaque
 // semaine (~50 recherches/jour). Plafond d'annonces Vinted suivies : la revérification (1 toutes les
-// 30 s, soit ~2 880/jour) les relit chacune à tour de rôle. 12 déc. 2026 : 4 000 → 5 500 avec
+// 30 à 40 s, soit ~2 500/jour) les relit chacune à tour de rôle. 12 déc. 2026 : 4 000 → 5 500 avec
 // le passage de 40 à 30 s (demande du user : le plafond de 4 000 était atteint, tournée à l'arrêt).
 // 22 déc. 2026 : 5 500 → 8 000 avec le passage à 20 s (PC portable à la place du Pi), puis 30 000 à la
-// demande du user (plus d'annonces) : chacune est alors relue tous les ~10 jours
-// au rythme de 30 s repris le 24 déc.
+// demande du user (plus d'annonces) : chacune est alors relue tous les ~12 jours
+// au rythme de 30 à 40 s du 24 déc.
 const VINTED_SERIES_RECENT_MS = 86400000;
 const VINTED_SERIES_OLD_MS = 7 * 86400000;
 const VINTED_MAX_ACTIVE = 30000;
@@ -7598,7 +7606,7 @@ app.get('/api/goals/:id/prices', requireAdmin, async (req, res) => {
 // 9 déc. 2026 : + accessoires (« Pochette 3x3 9-Sections Insert », sleeves, toploader, protège-cartes)
 const OVERSIZE_RE = /\b(jumbo|oversized?|g[ée]ante?s?|pochettes?|classeurs?|portfolio|binder|compartiments?|\d+\s*poches|estampe|affiche|affichage|poster|playmat|sleeves?|inserts?|toploaders?|top\s?loaders?|prot[eè]ge[\s-]?cartes?|\d+[\s-]?sections?)\b/i;
 const LISTING_FRESH_MS = 7 * 86400000;
-const VINTED_LISTING_FRESH_MS = 10 * 86400000; // Vinted : un tour de vérification peut prendre ~10 jours
+const VINTED_LISTING_FRESH_MS = 10 * 86400000; // Vinted : un tour de vérification peut prendre ~12 jours une fois la liste pleine
 async function activeListingsForCard(c, variant) {
   const num = String(c.card_number || '').toLowerCase().split('/')[0].trim().replace(/^0+/, '');
   if (!num) return [];
@@ -9044,10 +9052,10 @@ const HEALTH_CRAWLERS = [
     desc: 'Parcourt chaque série en entier une fois par jour (la dernière série toutes les 6 h) ; les annonces disparues sont relues en priorité pour repérer les ventes.' },
   { key: 'ebay-cards',     label: 'Relevé eBay des cartes suivies',    src: 'eBay',     everyMs: EBAY_SCAN_EVERY_MS,    staleMs: null, ebay: true,
     desc: 'Cherche les nouvelles annonces des cartes du Suivi et des alertes.' },
-  { key: 'vinted-sales',   label: 'Vérification des ventes Vinted',    src: 'Vinted',   everyMs: VINTED_CHECK_EVERY_MS, staleMs: 60 * 60000,
+  { key: 'vinted-sales',   label: 'Vérification des ventes Vinted',    src: 'Vinted',   everyMs: VINTED_CHECK_MAX_MS, staleMs: 60 * 60000,
     desc: 'Revoit les annonces Vinted suivies une par une (au plus deux fois par jour chacune) pour détecter les ventes.' },
-  { key: 'vinted-cards',   label: 'Relevé Vinted (suivies, séries, catalogue)',  src: 'Vinted',   everyMs: VINTED_SCAN_EVERY_MS,  staleMs: null,
-    desc: 'Cherche les nouvelles annonces Vinted : cartes suivies, puis séries, puis tout le catalogue carte par carte (1 recherche / 5 min).' },
+  { key: 'vinted-cards',   label: 'Relevé Vinted (suivies, séries, catalogue)',  src: 'Vinted',   everyMs: VINTED_SCAN_MAX_MS,  staleMs: null,
+    desc: 'Cherche les nouvelles annonces Vinted : cartes suivies, puis séries, puis tout le catalogue carte par carte (1 recherche toutes les 5 à 6 min 30).' },
   { key: 'vinted-watches', label: 'Alertes Vinted',                    src: 'Vinted',   everyMs: 15000,                 staleMs: null,
     desc: 'Lance les recherches des alertes Vinted actives, chacune à son rythme.' },
   { key: 'suivi',          label: 'Suivi des prix (heure fixe)',       src: 'eBay',     everyMs: 60000,                 staleMs: null,
