@@ -3417,27 +3417,38 @@ function vintedItemsFromRaw(items) {
     return { id: it.id, url: it.url, image: it.image, title: it.title, name, price };
   });
 }
-// Un refus de Vinted (403/429), sur une recherche ou une vérification, arrête toutes les requêtes
-// automatiques vers Vinted au lieu d'insister. 24 déc. 2026 : pause doublée à chaque refus de suite
-// (1, 2, 4, 8, 16 puis 24 h) ; du 22 au 24 déc., Vinted a refusé à chaque fin de pause d'1 h.
-// Retour à 1 h après 24 h sans refus depuis la fin de la pause. Gardé dans un fichier : un
-// redémarrage n'efface pas la pause.
+// Un refus de Vinted (403/429) arrête les requêtes automatiques concernées au lieu d'insister.
+// 24 déc. 2026 : pause doublée à chaque refus de suite (1, 2, 4, 8, 16 puis 24 h) ; du 22 au 24 déc.,
+// Vinted a refusé à chaque fin de pause d'1 h. Retour à 1 h après 24 h sans refus depuis la fin de
+// la pause. Gardé dans un fichier : un redémarrage n'efface pas la pause.
+// 25 déc. 2026 : deux pauses séparées. Un refus sur une recherche (page catalogue) n'arrête que les
+// recherches (relevés, séries, catalogue, alertes) : le 25/12, les vérifications d'annonces passaient
+// toutes alors que la recherche était refusée. Un refus sur une vérification arrête tout.
 const VINTED_BLOCK_PAUSE_MS = 60 * 60_000, VINTED_BLOCK_PAUSE_MAX_MS = 24 * 3600000;
 const VINTED_BLOCK_RESET_MS = 24 * 3600000;
 const VINTED_BLOCK_FILE = path.join(__dirname, 'vinted-pause.json');
-const _vintedBlock = (() => {
-  try { const b = JSON.parse(fs.readFileSync(VINTED_BLOCK_FILE, 'utf8')); return { until: Number(b.until) || 0, streak: Number(b.streak) || 0 }; }
-  catch { return { until: 0, streak: 0 }; }
+const _vintedBlocks = (() => {
+  const st = b => ({ until: Number(b?.until) || 0, streak: Number(b?.streak) || 0 });
+  try {
+    const b = JSON.parse(fs.readFileSync(VINTED_BLOCK_FILE, 'utf8'));
+    // Ancien format (une seule pause, avant le 25/12) : compté comme un refus de recherche
+    if (!b.search && !b.all) return { search: st(b), all: st(null) };
+    return { search: st(b.search), all: st(b.all) };
+  } catch { return { search: st(null), all: st(null) }; }
 })();
-const vintedPaused = () => Date.now() < _vintedBlock.until;
-function vintedBlocked() {
-  if (vintedPaused()) return; // déjà en pause (Analyse à la main, requête déjà partie) : un seul refus compté
+const vintedChecksPaused = () => Date.now() < _vintedBlocks.all.until;
+const vintedSearchPaused = () => vintedChecksPaused() || Date.now() < _vintedBlocks.search.until;
+// kind : 'search' (recherche refusée) ou 'all' (vérification refusée)
+function vintedBlocked(kind) {
+  const b = _vintedBlocks[kind];
+  if (Date.now() < b.until) return; // déjà en pause (Analyse à la main, requête déjà partie) : un seul refus compté
   const now = Date.now();
-  _vintedBlock.streak = now - _vintedBlock.until > VINTED_BLOCK_RESET_MS ? 1 : _vintedBlock.streak + 1;
-  const ms = Math.min(VINTED_BLOCK_PAUSE_MS * 2 ** (_vintedBlock.streak - 1), VINTED_BLOCK_PAUSE_MAX_MS);
-  _vintedBlock.until = now + ms;
-  fs.writeFile(VINTED_BLOCK_FILE, JSON.stringify(_vintedBlock), () => {});
-  console.error(`⚠️ Vinted refuse les requêtes (403/429), refus n° ${_vintedBlock.streak} de suite : recherches, alertes et vérifications en pause ${ms / 3600000} h`);
+  b.streak = now - b.until > VINTED_BLOCK_RESET_MS ? 1 : b.streak + 1;
+  const ms = Math.min(VINTED_BLOCK_PAUSE_MS * 2 ** (b.streak - 1), VINTED_BLOCK_PAUSE_MAX_MS);
+  b.until = now + ms;
+  fs.writeFile(VINTED_BLOCK_FILE, JSON.stringify(_vintedBlocks), () => {});
+  console.error(`⚠️ Vinted refuse les ${kind === 'search' ? 'recherches' : 'vérifications'} (403/429), refus n° ${b.streak} de suite : `
+    + `${kind === 'search' ? 'recherches et alertes' : 'recherches, alertes et vérifications'} en pause ${ms / 3600000} h`);
 }
 async function scrapeVintedSearch(query) {
   const url = `https://www.vinted.fr/catalog?search_text=${encodeURIComponent(query)}&order=newest_first`;
@@ -3450,7 +3461,7 @@ async function scrapeVintedSearch(query) {
     console.warn(`⚠️ Recherche Vinted "${query}" : page reçue (${String(res.data || '').length} octets) sans annonce, essai avec Chromium`);
   } catch (e) {
     if ([403, 429].includes(e.response?.status)) { // refus : pas de second essai par Chromium
-      vintedBlocked();
+      vintedBlocked('search');
       throw new Error(`recherche Vinted refusée (${e.response.status})`);
     }
     console.warn(`⚠️ Recherche Vinted "${query}" par HTTP impossible (${e.response?.status || e.message}), essai avec Chromium`);
@@ -3816,13 +3827,13 @@ async function sendVintedAlertToDiscord(channelId, alert) {
 let _vintedChecking = false;
 const _vintedForeignIds = new Set(); // annonces d'alerte écartées (vendeur étranger), pour ne pas relire leur fiche
 async function checkVintedWatches() {
-  if (_vintedChecking || _vintedCardScanning || vintedPaused()) return; // passage précédent (ou relevé historique) pas fini, ou pause après un refus
+  if (_vintedChecking || _vintedCardScanning || vintedSearchPaused()) return; // passage précédent (ou relevé historique) pas fini, ou pause après un refus
   _vintedChecking = true;
   try {
     const watches = await dbAll('SELECT * FROM vinted_watches WHERE enabled = 1');
     const now = Date.now();
     for (const w of watches) {
-      if (vintedPaused()) break; // refus pendant ce passage : les alertes restantes attendent
+      if (vintedSearchPaused()) break; // refus pendant ce passage : les alertes restantes attendent
       const intervalMs = (w.check_interval_seconds || 900) * 1000;
       if (w.last_checked_at && (now - w.last_checked_at) < intervalMs) continue; // pas encore dû
 
@@ -4207,7 +4218,7 @@ let _vintedSalesChecking = false;
 let _vintedExpireAt = 0;
 async function checkVintedSales() {
   // Lecture légère par requête HTTP (19 oct. 2026) : plus besoin d'attendre Chromium
-  if (_vintedSalesChecking || vintedPaused()) return;
+  if (_vintedSalesChecking || vintedChecksPaused()) return;
   _vintedSalesChecking = true;
   try {
     const now = Date.now();
@@ -4235,7 +4246,7 @@ async function checkVintedSales() {
     if (status === 'blocked') {
       // Annonce non lue : elle garde sa place dans la file
       await dbRun('UPDATE tracked_listings SET checked_at = ? WHERE id = ?', [row.checked_at, row.id]);
-      vintedBlocked();
+      vintedBlocked('all');
       return;
     }
     if (status) row = await refreshVintedRowPrice(row);
@@ -4850,7 +4861,7 @@ const VINTED_CARD_RESCAN_MS = 12 * 3600000;
 const _vintedCardLastScan = new Map(); // "nom|numéro" -> date du dernier relevé
 let _vintedCardScanning = false;
 async function scanNextVintedCard() {
-  if (_vintedCardScanning || _vintedChecking || _vintedSalesChecking || _ebayBusy || vintedPaused()) return;
+  if (_vintedCardScanning || _vintedChecking || _vintedSalesChecking || _ebayBusy || vintedSearchPaused()) return;
   _vintedCardScanning = true;
   try {
     const now = Date.now();
